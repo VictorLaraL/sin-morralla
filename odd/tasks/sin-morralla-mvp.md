@@ -241,6 +241,13 @@ explorador de solo lectura.
   pey todavía no muestra apaga la recuperación de esa corrida; se recupera en la siguiente. Descartado con evidencia:
   el servidor sí manda `noRecuperable` y `revisionAutomaticaMin` (`src/worker/portal.ts`; la e2e lo comprueba).
   Pruebas: unitarias 67/67, e2e 48/48.
+  **Tercera ronda (`1d272c0..2dfbbcb`): aprobada y confirmada.** Atendidas: si se acaba el tiempo a media lectura,
+  se conservan las páginas ya leídas (lectura incompleta) en lugar de dar la máquina por fallida; el tope de tiempo
+  cubre también la lectura del cuerpo; la rotación cuenta corridas según la cadencia del cron; una fecha ilegible ya no
+  tumba el registro del pago (la regla de la clave no aplica y cuenta el transactionId); prueba e2e de una clave en
+  blanco. Descartadas con evidencia: `normalizarPago` siempre da una fecha ISO en UTC (`src/core/pagos.ts`); los
+  eventos de log renombrados nacieron hoy y nunca se publicaron, así que no hay alertas que dependan de ellos; la
+  clave repetida dentro de la ventana ya la prueba la e2e del aviso tardío. Pruebas: unitarias 68/68, e2e 49/49.
 - **L9 T4 tamaño:** el commit del Worker de T4 pasa de ~400 líneas (≈470 de código y 113 de pruebas e2e) porque el
   ruteo de la demo, el portal y el difusor vive en el mismo `index.ts`; las validaciones van en un commit previo.
 - **L5 Evidencia previa:** prueba del 23 de noviembre: el mismo QR fijo de $0.01 aceptó dos pagos y pey registró dos

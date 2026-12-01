@@ -16,7 +16,7 @@
 
 | Estado | |
 |---|---|
-| Software | Desplegado en Cloudflare (Worker, D1, Durable Object y cron). 67 pruebas unitarias, 48 de punta a punta y 8 de la lógica del firmware en verde |
+| Software | Desplegado en Cloudflare (Worker, D1, Durable Object y cron). 68 pruebas unitarias, 49 de punta a punta y 8 de la lógica del firmware en verde |
 | Pagos CoDi | QR fijo creado con el API de pey y probado con dos pagos reales al mismo QR (23 de noviembre de 2026) |
 | Demo pública | **Funcionando con pagos reales.** El 24 de noviembre de 2026 su QR de $0.01, creado con el API de pey, se pagó dos veces y el garrafón se llenó en vivo |
 | Hardware | Firmware escrito; su lógica de entrega se prueba en la PC y el protocolo con el simulador. Falta la prueba en placa con un monedero real |
@@ -205,8 +205,8 @@ npm run dev                        # http://localhost:8787
 - **Pruebas:**
 
 ```bash
-npm test          # 67 pruebas unitarias: firma, lectura del aviso, pulsos, validaciones, boletos, cuadre con pey y su vista
-npm run e2e       # 48 pruebas de punta a punta contra npm run dev (en otra terminal)
+npm test          # 68 pruebas unitarias: firma, lectura del aviso, pulsos, validaciones, boletos, cuadre con pey y su vista
+npm run e2e       # 49 pruebas de punta a punta contra npm run dev (en otra terminal)
 npm run typecheck # tipos de TypeScript contra los bindings de Cloudflare
 npm run test:firmware  # 8 pruebas de la entrega en dos fases del ESP32 (necesita g++, clang++ o Visual Studio Build Tools)
 ```
