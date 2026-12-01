@@ -86,6 +86,8 @@ export interface Cuadre {
    * para no registrar dos veces el mismo pago.
    */
   confiable: boolean;
+  /** Por qué no es confiable, para el log y el portal: misma clave con otro id, o ningún id en común. */
+  motivoNoConfiable: "misma-clave" | "sin-coincidencias" | null;
 }
 
 /** Compara los pagos registrados con los que reporta pey para el mismo QR y periodo. */
@@ -132,6 +134,9 @@ export function cuadrar(registrados: PagoRegistrado[], pey: TransaccionPey[]): C
     montosDistintos,
     mismaClaveOtroId,
     confiable: mismaClaveOtroId.length === 0 && !sinCoincidencias,
+    // Con pocas ventas, un aviso recién llegado que la lista de pey todavía no muestra también apaga la recuperación
+    // de esa corrida. Se acepta a propósito: es preferible esperar un minuto a registrar un pago dos veces.
+    motivoNoConfiable: mismaClaveOtroId.length > 0 ? "misma-clave" : sinCoincidencias ? "sin-coincidencias" : null,
   };
 }
 
@@ -159,6 +164,16 @@ export function motivoNoRecuperable(t: TransaccionPey, confiable: boolean, ahora
   if (!t.claveRastreo) return "sin-clave";
   if (!confiable) return "no-confiable";
   return null;
+}
+
+/**
+ * La lista empezando en un punto distinto cada minuto. Si una corrida se corta (tiempo o límite de pey), en la
+ * siguiente las primeras son otras: ninguna máquina se queda sin revisar en todas las corridas.
+ */
+export function rotarPorMinuto<T>(lista: T[], ahora: Date): T[] {
+  if (lista.length < 2) return [...lista];
+  const inicio = Math.floor(ahora.getTime() / 60_000) % lista.length;
+  return [...lista.slice(inicio), ...lista.slice(0, inicio)];
 }
 
 /** Inicio de un periodo redondeado al segundo: pey filtra en segundos y la base en ISO, así ambos ven lo mismo. */

@@ -6,7 +6,6 @@ import { cadenciaTexto, pagosTexto, resumenCuadre } from "../web/portal/cuadre.j
 const maquina = (extra = {}) => ({
   maquinaId: "agua-01",
   nombre: "Despachador de agua",
-  confiable: true,
   pey: { pagos: 2, totalCentavos: 2600 },
   sinMorralla: { pagos: 2, totalCentavos: 2600 },
   faltanEnSinMorralla: [],
@@ -58,6 +57,11 @@ test("una respuesta incompleta no rompe la vista", () => {
   assert.equal(r.tono, "ok");
   assert.deepEqual(r.pey, { pagos: 0, totalCentavos: 0 });
   assert.equal(r.cadencia, null);
+});
+
+test("un motivo desconocido o ausente no se ofrece para recuperar y se cuenta entre los que no se recuperan solos", () => {
+  const r = resumenCuadre(respuesta(maquina({ faltanEnSinMorralla: [falta("A", "otro-motivo"), { ...falta("B"), noRecuperable: undefined }, falta("C", null)] })));
+  assert.deepEqual([r.tono, r.recuperables, r.noSeRecuperanSolos], ["falta", 1, 2]);
 });
 
 test("sin respuesta o sin conciliación disponible no se muestra nada", () => {

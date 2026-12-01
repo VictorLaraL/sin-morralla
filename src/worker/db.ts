@@ -65,6 +65,8 @@ export async function tocarMaquina(db: D1Database, id: string, ahora: string): P
     .run();
 }
 
+const DOS_DIAS_MS = 2 * 86_400_000;
+
 export interface OpcionesRegistro {
   /** 1 = el aviso no llegó y el pago se trajo consultando a pey (src/worker/conciliar.ts). */
   recuperado?: boolean;
@@ -87,13 +89,15 @@ export async function registrarPago(
   const sentencias = [
     db
       .prepare(
-        // Un pago se registra una sola vez: por su transactionId y, además, por su clave de rastreo SPEI en el mismo QR
-        // y con el mismo monto. Así, si un pago se recuperó de pey con un identificador y su aviso llega tarde con
-        // otro, el aviso cuenta como repetido y la máquina no sirve dos veces (src/worker/conciliar.ts).
+        // Un pago se registra una sola vez: por su transactionId y, además, por su clave de rastreo SPEI en el mismo QR,
+        // con el mismo monto y pagado con no más de 2 días de diferencia (una clave se repite entre bancos o días, no
+        // en el mismo QR, monto y fecha). Así, si un pago se recuperó de pey con un identificador y su aviso llega
+        // tarde con otro, el aviso cuenta como repetido y la máquina no sirve dos veces (src/worker/conciliar.ts).
         `INSERT INTO pagos (transaction_id, webhook_id, tipo, maquina_id, codi_qr_id, monto_centavos, concepto, clave_rastreo, fecha_pago, recibido_en, recuperado)
          SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
          WHERE NOT EXISTS (
            SELECT 1 FROM pagos WHERE clave_rastreo = ? AND codi_qr_id IS ? AND monto_centavos = ? AND transaction_id <> ?
+             AND fecha_pago BETWEEN ? AND ?
          )
          ON CONFLICT (transaction_id) DO NOTHING`,
       )
@@ -109,11 +113,13 @@ export async function registrarPago(
         pago.fechaPago,
         ahora,
         opciones.recuperado ? 1 : 0,
-        // Sin clave de rastreo (NULL) la comparación nunca coincide y solo cuenta el transactionId.
-        pago.claveRastreo,
+        // Sin clave de rastreo (NULL, o solo espacios) la comparación nunca coincide y solo cuenta el transactionId.
+        pago.claveRastreo?.trim() ? pago.claveRastreo : null,
         pago.codiQrId,
         pago.montoCentavos,
         pago.transactionId,
+        new Date(Date.parse(pago.fechaPago) - DOS_DIAS_MS).toISOString(),
+        new Date(Date.parse(pago.fechaPago) + DOS_DIAS_MS).toISOString(),
       ),
   ];
 

@@ -3,6 +3,9 @@
 
 export const pagosTexto = (n) => `${n} ${n === 1 ? "pago" : "pagos"}`;
 
+/** Motivos con los que el servidor dice que un pago que falta no se recupera solo (src/core/conciliacion.ts). */
+export const MOTIVO = Object.freeze({ ESPERANDO_AVISO: "esperando-aviso", SIN_CLAVE: "sin-clave", NO_CONFIABLE: "no-confiable" });
+
 /** "cada minuto" o "cada N minutos", según lo que diga el servidor; null si no lo dice. */
 export function cadenciaTexto(minutos) {
   const n = Number(minutos);
@@ -30,14 +33,17 @@ function maquinaSegura(m) {
  * Resume la respuesta de GET /api/portal/cuadre, o el error al pedirla ({ error }), para pintarla.
  * Regresa null si no hay nada que mostrar (sin respuesta, o el servidor no tiene con quién conciliar).
  *
- * Tono, en este orden de prioridad:
- * - "sin-pey": no se pudo consultar a pey (todas las máquinas fallaron, o alguna y lo demás cuadra).
- * - "falta": pey cobró algo que Sin Morralla no tiene, o hay diferencias de monto o de identificador.
- * - "espera": solo hay pagos recién cobrados cuyo aviso todavía puede llegar.
- * - "ok": todo cuadra.
+ * Tono, en el orden en que se decide:
+ * 1. "sin-pey" si ninguna máquina se pudo consultar (o falló la petición).
+ * 2. "falta" si pey cobró algo que Sin Morralla no tiene.
+ * 3. "falta" si hay pagos que pey no reporta, o diferencias de monto o de identificador.
+ * 4. "espera" si solo hay pagos recién cobrados cuyo aviso todavía puede llegar.
+ * 5. "sin-pey" si alguna máquina no se pudo consultar y lo demás cuadra.
+ * 6. "ok" si todo cuadra.
  *
- * Cada pago que falta trae `noRecuperable` del servidor: null si se recupera, o el motivo por el que no
- * (esperando-aviso, sin-clave, no-confiable). El servidor aplica la misma regla al recuperar.
+ * Cada pago que falta trae `noRecuperable` del servidor: null si se recupera, o el motivo (MOTIVO). El servidor
+ * aplica la misma regla al recuperar. Si el campo falta o trae un motivo desconocido, el pago no se ofrece para
+ * recuperar y se cuenta entre los que no se recuperan solos.
  */
 export function resumenCuadre(respuesta) {
   if (!respuesta) return null;
@@ -59,8 +65,9 @@ export function resumenCuadre(respuesta) {
   const maquinas = lista(respuesta.maquinas).map(maquinaSegura);
   const leidas = maquinas.filter((m) => !m.error);
   const pendientes = leidas.flatMap((m) => m.faltanEnSinMorralla.map((t) => ({ ...t, maquina: m.nombre })));
-  const esperando = pendientes.filter((t) => t.noRecuperable === "esperando-aviso");
-  const faltan = pendientes.filter((t) => t.noRecuperable !== "esperando-aviso");
+  const esperando = pendientes.filter((t) => t.noRecuperable === MOTIVO.ESPERANDO_AVISO);
+  const faltan = pendientes.filter((t) => t.noRecuperable !== MOTIVO.ESPERANDO_AVISO);
+  const recuperables = faltan.filter((t) => t.noRecuperable === null).length;
   const soloAqui = leidas.flatMap((m) => m.faltanEnPey.map((p) => ({ ...p, maquina: m.nombre })));
   const diferencias = leidas.reduce((n, m) => n + m.diferencias, 0);
   const suma = (lado) =>
@@ -98,7 +105,8 @@ export function resumenCuadre(respuesta) {
     faltan,
     soloAqui,
     diferencias,
-    recuperables: faltan.filter((t) => t.noRecuperable === null).length,
-    noSeRecuperanSolos: faltan.filter((t) => t.noRecuperable === "sin-clave" || t.noRecuperable === "no-confiable").length,
+    recuperables,
+    // Todo lo que falta y no se ofrece para recuperar (sin clave, no confiable o un motivo que esta vista no conoce).
+    noSeRecuperanSolos: faltan.length - recuperables,
   };
 }

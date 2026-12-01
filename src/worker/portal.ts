@@ -152,15 +152,17 @@ async function cuadreDelDia(env: Env, jurado: boolean) {
   const base = { desde: desde.toISOString(), revisadoEn: ahora.toISOString(), revisionAutomaticaMin: REVISION_AUTOMATICA_MIN };
   if (!conciliacionDisponible(env)) return { disponible: false, cuadra: false, ...base, maquinas: [] };
   const clave = (c: string | null) => (jurado ? enmascararRastreo(c) : c);
+  const limiteMs = Date.now() + LIMITES_PORTAL.presupuestoMs;
   const maquinas = await Promise.all(
     (await maquinasConQr(env.DB)).map(async (m) => {
       try {
-        const c = await cuadreDeMaquina(env, m, desde, LIMITES_PORTAL);
+        const c = await cuadreDeMaquina(env, m, desde, LIMITES_PORTAL, limiteMs);
         return {
           maquinaId: c.maquinaId,
           nombre: c.nombre,
           cuadra: c.cuadra,
           confiable: c.confiable,
+          motivoNoConfiable: c.motivoNoConfiable,
           completo: c.completo,
           pey: c.pey,
           sinMorralla: c.sinMorralla,
@@ -228,7 +230,7 @@ export async function manejarPortal(
   if (metodo === "POST" && url.pathname === "/api/portal/cuadre/recuperar") {
     if (!conciliacionDisponible(env)) return json({ error: "Falta configurar PEY_API_KEY" }, 503);
     const r = await recuperarFaltantes(env, new Date(inicioDelDiaCdmx()), new Date(), alRecuperar, LIMITES_PORTAL);
-    if (r.recuperados > 0 || r.errores > 0 || r.omitidas > 0 || r.pendientes > 0) log("conciliacion_manual", { ...r });
+    if (r.recuperados > 0 || r.errores > 0 || r.omitidas > 0 || r.pendientes > 0 || r.sinClave > 0) log("conciliacion_manual", { ...r });
     return json({ ok: true, ...r });
   }
   if (metodo === "GET" && url.pathname === "/api/portal/contactos") {

@@ -8,6 +8,7 @@ import {
   leerCobros,
   listoParaRecuperar,
   motivoNoRecuperable,
+  rotarPorMinuto,
   transaccionDeQr,
   VENTANA_SERVICIO_MS,
   type PagoRegistrado,
@@ -150,6 +151,21 @@ test("solo se recupera solo un pago con clave de rastreo, fuera del tiempo de gr
   assert.equal(motivoNoRecuperable(hace(5), true, ahora), "esperando-aviso");
   assert.equal(motivoNoRecuperable(hace(60, null), true, ahora), "sin-clave", "sin clave no se reconocería un aviso tardío");
   assert.equal(motivoNoRecuperable(hace(60), false, ahora), "no-confiable");
+});
+
+test("cada minuto la revisión empieza por otra máquina, sin saltarse ninguna", () => {
+  const minuto = (n: number) => new Date(n * 60_000);
+  assert.deepEqual(rotarPorMinuto(["a", "b", "c"], minuto(0)), ["a", "b", "c"]);
+  assert.deepEqual(rotarPorMinuto(["a", "b", "c"], minuto(1)), ["b", "c", "a"]);
+  assert.deepEqual(rotarPorMinuto(["a", "b", "c"], minuto(5)), ["c", "a", "b"]);
+  assert.deepEqual(rotarPorMinuto(["a"], minuto(7)), ["a"]);
+  assert.deepEqual(rotarPorMinuto([], minuto(7)), []);
+});
+
+test("el cuadre dice por qué no es confiable", () => {
+  assert.equal(cuadrar([reg("A", 1)], [tx("A", 1)]).motivoNoConfiable, null);
+  assert.equal(cuadrar([reg("X", 1, "K")], [tx("Y", 1, "K")]).motivoNoConfiable, "misma-clave");
+  assert.equal(cuadrar([reg("X", 1)], [tx("Y", 1)]).motivoNoConfiable, "sin-coincidencias");
 });
 
 test("el inicio del periodo se redondea al segundo para pey y para la base", () => {

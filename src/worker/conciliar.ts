@@ -13,6 +13,7 @@ import {
   inicioEnSegundos,
   leerCobros,
   motivoNoRecuperable,
+  rotarPorMinuto,
   transaccionDeQr,
   type Cuadre,
   type PagoRegistrado,
@@ -46,8 +47,8 @@ const simulado = (env: Env) => !env.PEY_API_KEY && env.SIMULACION === "1";
 /** true si hay con quién conciliar: pey real (API key) o el libro simulado de pey. */
 export const conciliacionDisponible = (env: Env) => Boolean(env.PEY_API_KEY) || env.SIMULACION === "1";
 
-/** pey pidió bajar el ritmo (429): no se consulta ninguna otra máquina en esta corrida. */
-class LimiteDePey extends Error {}
+/** pey pidió bajar el ritmo (429) o se acabó el tiempo de la corrida: no se consulta ninguna otra máquina. */
+class CorridaDetenida extends Error {}
 
 // ---------- Libro simulado de pey (solo en local) ----------
 
@@ -88,16 +89,27 @@ export async function apuntarEnPeySimulado(db: D1Database, f: FilaSimulada): Pro
 
 // ---------- Lectura de pey ----------
 
-/** Pide a pey una página de cobros del QR. Un 429 detiene la corrida; cualquier otra falla es un error de la máquina. */
-function pedirPaginaDePey(env: Env, qrId: string) {
+/**
+ * Pide a pey una página de cobros del QR, sin pasarse de `limiteMs` (hora en ms en que se acaba la corrida).
+ * Un 429 o el fin del tiempo detienen la corrida; cualquier otra falla es un error de esa máquina.
+ */
+function pedirPaginaDePey(env: Env, qrId: string, limiteMs: number) {
   return async (nextToken: string | null): Promise<unknown> => {
+    const resta = limiteMs - Date.now();
+    if (resta <= 0) throw new CorridaDetenida("se acabó el tiempo de la corrida");
     const consulta = nextToken ? `?nextToken=${encodeURIComponent(nextToken)}` : "";
-    const respuesta = await fetch(`https://api.pey.mx/transaction/codi/qr/${encodeURIComponent(qrId)}${consulta}`, {
-      headers: { Authorization: `Bearer ${env.PEY_API_KEY}` },
-      signal: AbortSignal.timeout(ESPERA_PEY_MS),
-    });
+    let respuesta: Response;
+    try {
+      respuesta = await fetch(`https://api.pey.mx/transaction/codi/qr/${encodeURIComponent(qrId)}${consulta}`, {
+        headers: { Authorization: `Bearer ${env.PEY_API_KEY}` },
+        signal: AbortSignal.timeout(Math.min(ESPERA_PEY_MS, resta)),
+      });
+    } catch (error) {
+      if (Date.now() >= limiteMs) throw new CorridaDetenida("se acabó el tiempo de la corrida");
+      throw error;
+    }
     const texto = await respuesta.text();
-    if (respuesta.status === 429) throw new LimiteDePey("pey pidió bajar el ritmo (429)");
+    if (respuesta.status === 429) throw new CorridaDetenida("pey pidió bajar el ritmo (429)");
     if (!respuesta.ok) throw new Error(`pey respondió ${respuesta.status}: ${texto.slice(0, 200)}`);
     try {
       return JSON.parse(texto);
@@ -113,6 +125,7 @@ export async function cobrosDelQr(
   qrId: string,
   desdeSeg: number,
   paginasMaximas: number,
+  limiteMs: number,
 ): Promise<{ transacciones: TransaccionPey[]; completo: boolean }> {
   if (simulado(env)) {
     const { results } = await env.DB.prepare("SELECT * FROM pey_simulado WHERE codi_qr_id = ? AND fecha_seg >= ? ORDER BY fecha_seg DESC")
@@ -122,7 +135,7 @@ export async function cobrosDelQr(
     return { transacciones, completo: true };
   }
   if (!env.PEY_API_KEY) throw new Error("Falta configurar PEY_API_KEY");
-  const r = await leerCobros(pedirPaginaDePey(env, qrId), qrId, desdeSeg, paginasMaximas);
+  const r = await leerCobros(pedirPaginaDePey(env, qrId, limiteMs), qrId, desdeSeg, paginasMaximas);
   // Un cobro pagado que no se pudo leer no se recupera: queda en el log para revisarlo a mano.
   if (r.irreconocibles > 0) log("cobros_pey_irreconocibles", { qrId, cuantos: r.irreconocibles });
   return r;
@@ -156,10 +169,11 @@ export async function cuadreDeMaquina(
   m: FilaMaquina & { qr_id: string },
   desde: Date,
   limites: LimitesLectura = LIMITES_PORTAL,
+  limiteMs = Date.now() + limites.presupuestoMs,
 ): Promise<CuadreMaquina> {
   const inicio = inicioEnSegundos(desde);
   const [pey, registrados] = await Promise.all([
-    cobrosDelQr(env, m.qr_id, inicio.seg, limites.paginasMaximas),
+    cobrosDelQr(env, m.qr_id, inicio.seg, limites.paginasMaximas, limiteMs),
     pagosRegistrados(env.DB, m.qr_id, inicio.iso),
   ]);
   return { maquinaId: m.id, nombre: m.nombre, completo: pey.completo, ...cuadrar(registrados, pey.transacciones) };
@@ -180,6 +194,8 @@ export interface ResultadoRecuperacion {
   omitidas: number;
   /** Máquinas que se quedaron sin revisar en esta corrida (pey pidió bajar el ritmo o se acabó el tiempo). */
   pendientes: number;
+  /** Cobros de pey sin clave de rastreo que no se recuperaron solos (se cuentan aquí, no uno por uno en el log). */
+  sinClave: number;
 }
 
 export type AlRecuperar = (r: PagoProcesado & { servido: boolean }) => Promise<void>;
@@ -192,23 +208,20 @@ export async function recuperarFaltantes(
   alRecuperar?: AlRecuperar,
   limites: LimitesLectura = LIMITES_CRON,
 ): Promise<ResultadoRecuperacion> {
-  const resultado: ResultadoRecuperacion = { revisadas: 0, recuperados: 0, porAtender: 0, errores: 0, omitidas: 0, pendientes: 0 };
+  const resultado: ResultadoRecuperacion = { revisadas: 0, recuperados: 0, porAtender: 0, errores: 0, omitidas: 0, pendientes: 0, sinClave: 0 };
   if (!conciliacionDisponible(env)) return resultado;
 
-  const maquinas = await maquinasConQr(env.DB);
-  const arranque = Date.now();
+  // Cada minuto se empieza por otra máquina: si una corrida se corta, la siguiente revisa primero a las que faltaron.
+  const maquinas = rotarPorMinuto(await maquinasConQr(env.DB), ahora);
+  const limiteMs = Date.now() + limites.presupuestoMs;
   for (const [i, m] of maquinas.entries()) {
-    if (Date.now() - arranque > limites.presupuestoMs) {
-      resultado.pendientes = maquinas.length - i;
-      break;
-    }
     let cuadre: CuadreMaquina;
     try {
-      cuadre = await cuadreDeMaquina(env, m, desde, limites);
+      cuadre = await cuadreDeMaquina(env, m, desde, limites, limiteMs);
     } catch (error) {
-      if (error instanceof LimiteDePey) {
+      if (error instanceof CorridaDetenida) {
         resultado.pendientes = maquinas.length - i;
-        log("conciliacion_limite_pey", { maquina: m.id });
+        log("conciliacion_detenida", { maquina: m.id, motivo: error.message });
         break;
       }
       resultado.errores++;
@@ -220,14 +233,19 @@ export async function recuperarFaltantes(
       // pey identifica los pagos con otro id: recuperar por id podría registrar dos veces el mismo pago.
       if (cuadre.faltanEnSinMorralla.length > 0) {
         resultado.omitidas++;
-        log("conciliacion_sin_recuperar", { maquina: m.id, motivo: "identificadores de pey no comparables", ejemplos: cuadre.mismaClaveOtroId.slice(0, 3) });
+        log("conciliacion_sin_recuperar", {
+          maquina: m.id,
+          motivo: cuadre.motivoNoConfiable,
+          faltan: cuadre.faltanEnSinMorralla.length,
+          ejemplos: cuadre.mismaClaveOtroId.slice(0, 3),
+        });
       }
       continue;
     }
 
     for (const t of cuadre.faltanEnSinMorralla) {
       const motivo = motivoNoRecuperable(t, cuadre.confiable, ahora);
-      if (motivo === "sin-clave") log("cobro_sin_clave_no_recuperado", { maquina: m.id, transactionId: t.transactionId });
+      if (motivo === "sin-clave") resultado.sinClave++;
       if (motivo) continue;
       const pago = normalizarPago(`recuperado:${t.transactionId}`, t.aviso, ahora);
       if (!pago) continue;

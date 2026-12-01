@@ -690,6 +690,20 @@ test("un cobro de pey sin clave de rastreo se muestra en el cuadre, pero no se r
   }
 });
 
+test("la misma clave de rastreo en otro día cuenta como otro pago", async () => {
+  const clave = "SIMRK-DIA-" + randomBytes(3).toString("hex");
+  const antier = avisoDePago({ montoCentavos: 1300, codiQrId: QR_CUADRE });
+  antier.metadata.trackingKey = clave;
+  antier.datePaid = Math.floor(Date.now() / 1000) - 3 * 86_400;
+  assert.deepEqual(await (await enviarAviso(`${BASE}/webhooks/pey`, SECRETO, antier)).json(), { ok: true, duplicado: false });
+  await recogerPendiente();
+
+  const hoy = avisoDePago({ montoCentavos: 1300, codiQrId: QR_CUADRE });
+  hoy.metadata.trackingKey = clave;
+  assert.deepEqual(await (await enviarAviso(`${BASE}/webhooks/pey`, SECRETO, hoy)).json(), { ok: true, duplicado: false });
+  await recogerPendiente();
+});
+
 test("el jurado ve el cuadre con las claves enmascaradas, pero no puede recuperar pagos", async () => {
   const sinAviso = cobroSinAviso({ haceSeg: 3 });
   try {

@@ -99,7 +99,7 @@ export default {
     const ahora = new Date();
     try {
       const r = await recuperarFaltantes(env, new Date(ahora.getTime() - RECUPERACION_AUTOMATICA_MS), ahora, alRecuperarCon(env, ctx));
-      if (r.recuperados > 0 || r.errores > 0 || r.omitidas > 0 || r.pendientes > 0) log("conciliacion_automatica", { ...r });
+      if (r.recuperados > 0 || r.errores > 0 || r.omitidas > 0 || r.pendientes > 0 || r.sinClave > 0) log("conciliacion_automatica", { ...r });
     } catch (error) {
       log("conciliacion_fallida", { mensaje: error instanceof Error ? error.message : String(error) });
     }

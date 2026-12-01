@@ -2,7 +2,7 @@
 // Todo dato del servidor se pinta como texto (nunca como HTML): los contactos vienen de un formulario público.
 
 import { descargarPng, svgQr } from "/qr.js";
-import { pagosTexto, resumenCuadre } from "/portal/cuadre.js";
+import { MOTIVO, pagosTexto, resumenCuadre } from "/portal/cuadre.js";
 
 const $ = (id) => document.getElementById(id);
 const pesos = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
@@ -617,8 +617,8 @@ function olvidarCuadre() {
 }
 
 const MOTIVO_NO_SOLO = {
-  "sin-clave": "no se recupera solo: pey no dio su clave de rastreo",
-  "no-confiable": "no se recupera solo: pey lo identifica distinto que los avisos",
+  [MOTIVO.SIN_CLAVE]: "no se recupera solo: pey no dio su clave de rastreo",
+  [MOTIVO.NO_CONFIABLE]: "no se recupera solo: pey lo identifica distinto que los avisos",
 };
 
 /** Un renglón del detalle: monto, qué pasó y la clave de rastreo (recortada para el jurado). */
