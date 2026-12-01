@@ -253,6 +253,17 @@ explorador de solo lectura.
   la compara con `triggers.crons` de wrangler.jsonc. Aceptadas como pendientes menores: pruebas del corte por tiempo
   dentro del Worker (el núcleo sí las tiene) y de una fecha ilegible (no ocurre con `normalizarPago`). Pruebas:
   unitarias 69/69, e2e 49/49.
+- **L29 (2026-12-01) T11 en producción y portal por pantallas:** publicado con las migraciones 0005 y 0006 (wrangler
+  tenía en caché otra cuenta de Cloudflare; se borró `node_modules/.cache/wrangler/wrangler-account.json`). El cron
+  corre cada minuto sin errores: la lista de cobros de pey por QR llega con la forma esperada. **Validado con un pago
+  real de $0.01:** llegó por aviso, se registró una vez, sin repetidos por clave de rastreo, y el portal mostró "Todo
+  cuadra con pey" con 1 pago de cada lado; pey usa en su lista el mismo identificador que en el aviso. Corregido lo que
+  se vio en producción: un "null" suelto en la tarjeta del cuadre (replaceChildren convierte null en texto) y "1 pagos".
+  Después, a pedido del usuario ("que cada apartado sea una pantalla no un scroll"): cada apartado del portal es una
+  pantalla (`#/hoy`, `#/por-atender`, `#/maquinas`, `#/pagos`, `#/interesados`) en lugar de una página larga con
+  espía de desplazamiento; "atrás" funciona, una dirección inválida cae en Hoy, el jurado no tiene pantalla de
+  interesados, el título de cada pantalla recibe el foco y la barra muestra cuántos pagos hay por atender. Probado en
+  1280 px y 375 px, dueño y jurado, sin errores en consola.
 - **L9 T4 tamaño:** el commit del Worker de T4 pasa de ~400 líneas (≈470 de código y 113 de pruebas e2e) porque el
   ruteo de la demo, el portal y el difusor vive en el mismo `index.ts`; las validaciones van en un commit previo.
 - **L5 Evidencia previa:** prueba del 23 de noviembre: el mismo QR fijo de $0.01 aceptó dos pagos y pey registró dos
