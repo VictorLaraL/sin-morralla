@@ -1,27 +1,12 @@
 # Firmware del módulo Sin Morralla (ESP32)
 
-El módulo se conecta **en paralelo** a la línea de pulsos (COIN) del monedero. Para la tarjeta de la máquina, un pago
-CoDi se ve igual que una moneda: el ESP32 cierra el optoacoplador tantas veces como pulsos tenga el crédito.
+El módulo se conecta al monedero de la máquina. Cada vez que llega un pago con QR, simula el pago con monedas: para la
+tarjeta de la máquina, un pago CoDi se ve igual que las monedas que vale.
 
 > **Estado:** la lógica de entrega ([entrega.h](sin-morralla-esp32/entrega.h)) se compila y se prueba en la PC con
 > `npm run test:firmware` (8 pruebas: entrega normal, ACK perdido, corte a media entrega, ACK parcial perdido, ACK que
-> se reintenta aunque el crédito ya venció, botón e ids largos) y el protocolo se prueba contra el Worker con el simulador (`npm run simular:maquina`). **El sketch
-> completo todavía no se compila para el ESP32 ni se prueba en una placa real.** Ese es el siguiente paso en el banco de
-> pruebas (`docs/hardware-mvp.md`, sección 2).
-
-## Conexiones
-
-| ESP32 | Va a | Notas |
-|---|---|---|
-| GPIO 26 | Ánodo del LED del PC817, con resistencia de 330 Ω | Cátodo a GND del ESP32 |
-| Colector del PC817 | Línea COIN del monedero | Por el arnés en Y con conectores JST, sin cortar cables |
-| Emisor del PC817 | GND de la máquina | Mide antes con el multímetro qué nivel usa la línea |
-| GPIO 25 / GPIO 33 | Luz bicolor verde / roja, con 220 Ω cada una | Verde = CoDi disponible; roja = usar monedas |
-| GPIO 27 | Zumbador **activo** | Con transistor si consume más de 20 mA |
-| GPIO 14 | Botón "Servir con CoDi" a GND | Opcional; usa la resistencia interna |
-| 5 V / GND | Cargador USB de 5 V a 2 A | Alimentación aislada, no de la tarjeta de la máquina |
-
-El optoacoplador aísla por completo al ESP32 de los 12 V de la máquina.
+> se reintenta aunque el crédito ya venció, botón e ids largos) y el protocolo se prueba contra el Worker con el simulador (`npm run simular:maquina`). **El módulo
+> está en desarrollo:** se está armando y probando en laboratorio con un monedero real.
 
 ## Cargarlo
 

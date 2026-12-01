@@ -30,13 +30,13 @@ const itemPey = {
   description: "Garrafón",
   dateCreated: 1795480190,
   datePaid: 1795480200,
-  metadata: { clabe: "000000000000000000", bankCode: 40012, accountType: 40, trackingKey: "4443841739", externalMetadata: { maquina: "agua-01" } },
+  metadata: { clabe: "000000000000000000", bankCode: 40012, accountType: 40, trackingKey: "1234567890", externalMetadata: { maquina: "agua-01" } },
 };
 
 test("convierte una transacción pagada de pey en centavos y en un aviso que se registra por el mismo camino", () => {
   const t = transaccionDeQr(itemPey, "35fe2b8736");
   assert.ok(t);
-  assert.deepEqual([t.transactionId, t.montoCentavos, t.claveRastreo, t.fechaPagoSeg], ["01M85BYRNG6FAVQ1ASPHTRJ2M7", 1300, "4443841739", 1795480200]);
+  assert.deepEqual([t.transactionId, t.montoCentavos, t.claveRastreo, t.fechaPagoSeg], ["01M85BYRNG6FAVQ1ASPHTRJ2M7", 1300, "1234567890", 1795480200]);
 
   const pago = normalizarPago("recuperado:01M85BYRNG6FAVQ1ASPHTRJ2M7", t.aviso);
   assert.deepEqual(pago, {
@@ -46,7 +46,7 @@ test("convierte una transacción pagada de pey en centavos y en un aviso que se 
     montoCentavos: 1300,
     concepto: "Garrafón",
     codiQrId: "35fe2b8736",
-    claveRastreo: "4443841739",
+    claveRastreo: "1234567890",
     fechaPago: new Date(1795480200 * 1000).toISOString(),
     metadata: { maquina: "agua-01" },
   });
@@ -103,7 +103,7 @@ test("señala montos distintos del mismo pago", () => {
 });
 
 test("el mismo pago con otro identificador (misma clave de rastreo) no se da por faltante y frena la recuperación", () => {
-  const c = cuadrar([reg("ID-DEL-AVISO", 1300, "4443841739")], [tx("ID-DE-LA-LISTA", 1300, "4443841739"), tx("OTRO", 100)]);
+  const c = cuadrar([reg("ID-DEL-AVISO", 1300, "1234567890")], [tx("ID-DE-LA-LISTA", 1300, "1234567890"), tx("OTRO", 100)]);
   assert.deepEqual(c.mismaClaveOtroId, [{ peyId: "ID-DE-LA-LISTA", registradoId: "ID-DEL-AVISO" }]);
   assert.deepEqual(c.faltanEnPey, [], "el registrado sí está en pey, con otro identificador");
   assert.deepEqual(c.faltanEnSinMorralla.map((t) => t.transactionId), ["OTRO"]);
@@ -146,7 +146,7 @@ test("un pago recuperado se sirve si es reciente; si no, queda por atender con s
 
 test("solo se recupera solo un pago con clave de rastreo, fuera del tiempo de gracia y en una máquina confiable", () => {
   const ahora = new Date("2026-12-01T18:00:00Z");
-  const hace = (seg: number, clave: string | null = "4443841739"): TransaccionPey => ({
+  const hace = (seg: number, clave: string | null = "1234567890"): TransaccionPey => ({
     ...tx("T", 1300, clave),
     fechaPagoSeg: ahora.getTime() / 1000 - seg,
   });

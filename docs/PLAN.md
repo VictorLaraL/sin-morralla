@@ -1,7 +1,6 @@
 # Sin Morralla — Plan de software
 
 **23 de noviembre de 2026** · **Estado:** propuesta para aprobar antes de codificar.
-Documentos relacionados: [MVP.md](MVP.md) · [hardware-mvp.md](hardware-mvp.md).
 
 ---
 
@@ -127,7 +126,7 @@ dirección del Worker y probarlo en una placa real.
 ```
 sin-morralla/
   README.md
-  docs/            MVP, plan, hardware, investigación y segmentos
+  docs/            plan del software, textos de la entrega y marca
   brand/           logo y colores
   apps/worker/     Worker de Cloudflare: rutas, Durable Object, migraciones de D1
   apps/web/        landing, demo y portal (archivos estáticos)

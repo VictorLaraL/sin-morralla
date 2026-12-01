@@ -264,6 +264,15 @@ explorador de solo lectura.
   espía de desplazamiento; "atrás" funciona, una dirección inválida cae en Hoy, el jurado no tiene pantalla de
   interesados, el título de cada pantalla recibe el foco y la barra muestra cuántos pagos hay por atender. Probado en
   1280 px y 375 px, dueño y jurado, sin errores en consola.
+- **L30 (2026-12-01) Revisión final antes de la entrega:** "has una ultima inspeccion antes de enviar el proyecto,
+  recuerda que en el readme del proyecto en github solo debemos describir que en hardware creariamos un modulo que se
+  conecte con los tragamonedas para simular cada que se haga un pago con QR el pago con monedas". Sin llaves ni
+  secretos en el repositorio ni en su historial (el único `whsec_` es el ejemplo público de Standard Webhooks); todos los
+  commits usan el correo noreply. Se reemplazó por un valor inventado una clave de rastreo de las pruebas que venía de
+  un pago real, y salieron del repositorio público (siguen en local, fuera de git) los documentos de producto,
+  hardware y mercado: `docs/MVP.md`, `docs/visor-mvp.html`, `docs/hardware-mvp.md`, `docs/compras-mercadolibre.md`,
+  `docs/investigacion-maquinas-agua.md` y `docs/prospectos-segmentos.md`. El README, el firmware, el plan, la landing y
+  los textos de entrega describen el hardware de forma general y como trabajo en curso.
 - **L9 T4 tamaño:** el commit del Worker de T4 pasa de ~400 líneas (≈470 de código y 113 de pruebas e2e) porque el
   ruteo de la demo, el portal y el difusor vive en el mismo `index.ts`; las validaciones van en un commit previo.
 - **L5 Evidencia previa:** prueba del 23 de noviembre: el mismo QR fijo de $0.01 aceptó dos pagos y pey registró dos

@@ -5,13 +5,13 @@ Textos listos para copiar en el formulario de entrega (bases §10.1). La entrega
 
 | Campo (§10.1) | Qué poner | Estado |
 |---|---|---|
-| 1. Nombre y descripción (máx. 500 palabras) | Sección 1 de este documento (463 palabras) | Listo |
+| 1. Nombre y descripción (máx. 500 palabras) | Sección 1 de este documento (475 palabras) | Listo |
 | 2. Demo pública | https://sinmorralla.com | Funcionando con pagos reales |
-| 2. Credenciales de prueba | Portal https://sinmorralla.com/portal/ con la clave de jurado (solo en el formulario, nunca en el repositorio) | Falta configurar `JURADO_TOKEN` |
-| 3. Video (máx. 3 minutos, público) | Link del video | Por grabar |
+| 2. Credenciales de prueba | Portal https://sinmorralla.com/portal/ con la clave de jurado (solo en el formulario, nunca en el repositorio) | Listo: `JURADO_TOKEN` configurado |
+| 3. Video (máx. 3 minutos, público) | Link del video | **Obligatorio.** Por grabar (ver guion) |
 | 4. Repositorio | https://github.com/VictorLaraL/sin-morralla | Listo |
 | 5. Componentes previos y de terceros | Sección 2 de este documento | Listo |
-| 6. Instrucciones de prueba (máx. 1000 palabras) | Sección 3 de este documento (554 palabras) | Listo; poner la clave de jurado |
+| 6. Instrucciones de prueba (máx. 1000 palabras) | Sección 3 de este documento (550 palabras) | Listo; poner la clave de jurado |
 | 7. Integrantes | Un integrante (cuenta personal) | Listo |
 
 **Pendiente antes de cerrar:** cambiar la demo a la cuenta CoDi propia "Sin Morralla" en cuanto pey la apruebe (nueva
@@ -20,12 +20,17 @@ del beneficiario en las secciones 1 y 3.
 
 **Guion sugerido del video (§10.1.3: desde que se genera el cobro hasta que el proyecto reacciona):**
 
+El video es obligatorio y debe mostrar un cobro CoDi completo; la demo web basta para eso. El laboratorio de hardware
+solo agrega una escena si está listo a tiempo.
+
 1. (0:00–0:20) El problema: máquinas de agua que solo aceptan monedas.
 2. (0:20–0:50) En el portal, "Crear QR": pey crea el QR fijo de la máquina; se muestra la calcomanía.
 3. (0:50–1:50) Pago desde la app del banco con el celular, en pantalla dividida con la landing y el portal: llega el
    aviso, el garrafón se llena y el portal muestra el pago en vivo.
-4. (1:50–2:40) El módulo en el banco de pruebas: el monedero recibe los pulsos y la bomba sirve.
-5. (2:40–3:00) Cierre: sin cambiar la máquina, sin terminal, ventas en tiempo real.
+4. (1:50–2:30) El portal: el cuadre del día con pey ("Todo cuadra"), los pagos por atender y la calcomanía.
+   **Si el laboratorio está listo:** el módulo simula las monedas en un monedero real cuando llega el pago.
+5. (2:30–3:00) Cierre: sin cambiar la máquina, sin terminal, ventas en tiempo real; el módulo de hardware está en
+   desarrollo.
 
 No muestres en el video el comprobante del banco sin tapar nombres, números de cuenta ni la clave de rastreo.
 
@@ -39,15 +44,16 @@ En México hay miles de **despachadores de agua purificada** en las colonias y c
 monedas**. Cada vez menos gente trae morralla: el cliente que no trae monedas se va, y el dueño pierde la venta.
 Cambiar la máquina por una con terminal es caro, y las terminales cobran comisión por cada venta.
 
-**Sin Morralla** es un módulo pequeño (un ESP32 y un optoacoplador) que se conecta **en paralelo** al monedero que la
-máquina ya tiene. En la máquina se pega una **calcomanía con un QR CoDi fijo** que ya trae el precio. El cliente:
+**Sin Morralla** es un módulo pequeño que se conecta al monedero que la máquina ya tiene. En la máquina se pega una
+**calcomanía con un QR CoDi fijo** que ya trae el precio. El cliente:
 
 1. Abre la app de su banco, entra a CoDi y escanea la calcomanía.
 2. Revisa el nombre del dueño y el monto, y paga.
-3. En segundos la luz parpadea, suena un bip y **la máquina sirve**, porque el módulo le manda los mismos pulsos que
-   mandaría una moneda.
+3. En segundos **la máquina sirve**: el módulo simula el pago con monedas y, para su tarjeta, es igual que si alguien
+   hubiera metido las monedas.
 
-La máquina no se modifica, las monedas siguen funcionando y, si un día se quita el módulo, todo queda como estaba.
+La máquina no se modifica, las monedas siguen funcionando y, si un día se quita el módulo, todo queda como estaba. El
+módulo de hardware está en desarrollo: se construye y se prueba en laboratorio con un monedero real.
 
 **Para el dueño** hay un portal con las ventas CoDi del día en vivo, el estado de cada máquina (en línea o no), la
 configuración del precio y de los pulsos, la calcomanía lista para imprimir, una lista de **pagos por atender** (los
@@ -127,11 +133,11 @@ npm run dev
   jurado, recuperación de avisos perdidos) y `npm run test:firmware` (8 de la lógica del ESP32; necesita g++, clang++
   o Visual Studio Build Tools).
 
-**4. El hardware**
+**4. El hardware (en desarrollo)**
 
-`firmware/README.md` tiene las conexiones del ESP32 con el optoacoplador, el protocolo con el Worker y por qué un pago
-nunca se sirve dos veces aunque se vaya la luz. El sketch completo todavía no se prueba en una placa con un monedero
-real; su lógica de entrega sí se prueba en la PC.
+El módulo con ESP32 se está construyendo y probando en laboratorio con un monedero real. `firmware/README.md` explica
+su protocolo con el Worker y por qué un pago nunca se sirve dos veces aunque se vaya la luz; esa lógica de entrega ya
+se prueba en la PC.
 
 **Dónde mirar en el código:** `src/worker/pey.ts` (creación del QR en pey), `src/worker/webhook.ts` y
 `src/core/firma.ts` (aviso firmado e idempotencia), `src/worker/conciliar.ts` y `src/core/conciliacion.ts` (cuadre y

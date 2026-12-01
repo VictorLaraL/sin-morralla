@@ -10,7 +10,7 @@ const avisoQr = {
   codiQrId: "35fe2b8736",
   concept: "Garrafón",
   datePaid: 1795480200,
-  metadata: { trackingKey: "4443841739", externalMetadata: { maquina: "agua-01" } },
+  metadata: { trackingKey: "1234567890", externalMetadata: { maquina: "agua-01" } },
   numRef: "0",
   transactionId: "01M85BYRNG6FAVQ1ASPHTRJ2M7",
 };
@@ -24,7 +24,7 @@ test("convierte el aviso de pago por QR en centavos, con el QR y la clave de ras
     montoCentavos: 1300,
     concepto: "Garrafón",
     codiQrId: "35fe2b8736",
-    claveRastreo: "4443841739",
+    claveRastreo: "1234567890",
     fechaPago: new Date(1795480200 * 1000).toISOString(),
     metadata: { maquina: "agua-01" },
   });

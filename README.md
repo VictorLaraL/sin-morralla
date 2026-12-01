@@ -2,7 +2,7 @@
   <img src="docs/marca/banner.png" alt="Sin Morralla — Tu máquina de siempre, ahora sin monedas. Cobra con CoDi." width="100%">
 </p>
 
-<p align="center">Un módulo que conecta las máquinas de monedas a CoDi: el pago con QR se convierte en los pulsos del monedero.</p>
+<p align="center">Un módulo que conecta las máquinas de monedas a CoDi: el pago con QR se convierte en el crédito que darían las monedas.</p>
 
 <p align="center">
   <a href="https://sinmorralla.com"><b>Demo en vivo</b></a> ·
@@ -19,7 +19,7 @@
 | Software | Desplegado en Cloudflare (Worker, D1, Durable Object y cron). 69 pruebas unitarias, 49 de punta a punta y 8 de la lógica del firmware en verde |
 | Pagos CoDi | QR fijo creado con el API de pey y probado con dos pagos reales al mismo QR (23 de noviembre de 2026) |
 | Demo pública | **Funcionando con pagos reales.** El 24 de noviembre de 2026 su QR de $0.01, creado con el API de pey, se pagó dos veces y el garrafón se llenó en vivo |
-| Hardware | Firmware escrito; su lógica de entrega se prueba en la PC y el protocolo con el simulador. Falta la prueba en placa con un monedero real |
+| Hardware | **En desarrollo.** El módulo se está construyendo y probando en laboratorio con un monedero real. Su firmware ya existe: la lógica de entrega se prueba en la PC y el protocolo con el simulador |
 
 ---
 
@@ -29,13 +29,13 @@ En México hay miles de **despachadores de agua purificada** en las colonias y c
 monedas**. Cada vez menos gente trae morralla: el cliente que no trae monedas se va, y el dueño pierde la venta.
 Cambiar la máquina por una con terminal es caro, y las terminales cobran comisión por cada venta.
 
-**Sin Morralla** es un módulo pequeño (un ESP32 y un optoacoplador) que se conecta **en paralelo** al monedero que la
-máquina ya tiene. En la máquina se pega una **calcomanía con un QR CoDi fijo** que ya trae el precio. El cliente:
+**Sin Morralla** es un módulo pequeño que se conecta al monedero que la máquina ya tiene. En la máquina se pega una
+**calcomanía con un QR CoDi fijo** que ya trae el precio. El cliente:
 
 1. Abre la app de su banco, entra a CoDi y escanea la calcomanía.
 2. Revisa el nombre del dueño y el monto, y paga.
-3. En segundos la luz parpadea, suena un bip y **la máquina sirve**, porque el módulo le manda los mismos pulsos que
-   mandaría una moneda.
+3. En segundos **la máquina sirve**: para su tarjeta, el pago con QR es igual que si alguien hubiera metido las
+   monedas.
 
 La máquina no se modifica, las monedas siguen funcionando y, si un día se quita el módulo, todo queda como estaba.
 
@@ -69,8 +69,6 @@ el portal de pey registró **dos transacciones exitosas** de tipo `API_CODI_QR` 
 | `01M85BYRNG6FAVQ1ASPHTRJ2M7` | $0.01 |
 | `01M85C200V0W5583JZB5WSC8S6` | $0.01 |
 
-El detalle de la prueba y de las hipótesis del MVP está en [docs/MVP.md](docs/MVP.md) (H2).
-
 **Ya en producción (24 de noviembre de 2026).** Desde el portal de Sin Morralla se creó con el API de pey el QR de la
 demo ($0.01) y se pagó dos veces desde una app bancaria. Los registros del Worker en Cloudflare muestran, para cada
 pago, el aviso de pey con firma válida, el pago registrado una sola vez para la máquina demo con 1 pulso y estado
@@ -97,9 +95,8 @@ flowchart LR
 
   subgraph MAQ["Máquina de agua · hardware"]
     QR["Calcomanía<br/>QR CoDi fijo con el precio"]
-    ESP["Módulo ESP32<br/>luz verde/roja · bip · botón<br/>memoria: en curso / hecho"]
-    OPT["Optoacoplador PC817<br/>(aislamiento)"]
-    MON["Monedero y tarjeta<br/>línea COIN de 12 V"]
+    ESP["Módulo Sin Morralla · en desarrollo<br/>ESP32 con WiFi<br/>memoria: en curso / hecho"]
+    MON["Monedero y tarjeta<br/>de la máquina"]
     BOMBA["Bomba: sirve el agua"]
   end
 
@@ -127,8 +124,7 @@ flowchart LR
   ESP -->|"6 · ¿hay créditos?"| DEV
   DEV -->|"lee pendientes"| D1
   DEV -->|"7 · CREDITO id pulsos ancho pausa botón"| ESP
-  ESP -->|"8 · pulsos"| OPT
-  OPT --> MON
+  ESP -->|"8 · simula las monedas"| MON
   MON --> BOMBA
   ESP -->|"9 · confirma la entrega"| DEV
   CRON -->|"créditos no recogidos → por atender"| D1
@@ -151,8 +147,8 @@ flowchart LR
    hay crédito, así que la máquina reacciona en 1 a 2 segundos sin mantener nada despierto.
 7. **El Worker responde** una línea de texto con el crédito, el ancho y la pausa del pulso, y si hay que esperar el
    botón "Servir con CoDi".
-8. **El módulo da los pulsos.** Antes de darlos guarda el crédito como *en curso* y después como *hecho*, en memoria no
-   volátil. El optoacoplador cierra la línea COIN igual que una moneda y la tarjeta de la máquina enciende la bomba.
+8. **El módulo simula las monedas.** Antes guarda el crédito como *en curso* y después como *hecho*, en memoria no
+   volátil. Para la tarjeta de la máquina es igual que si alguien hubiera metido las monedas, y la máquina sirve.
 9. **Confirma la entrega.** Si se perdió la confirmación, el Worker vuelve a mandar el crédito, el módulo lo reconoce
    como *hecho* y solo confirma. Si se fue la luz a media entrega, no repite pulsos: confirma como *parcial* y el pago
    aparece en el portal. Un cron vence cada minuto los créditos que ninguna máquina recogió en 10 minutos.
@@ -217,10 +213,15 @@ ajeno, créditos que vencen y aparecen por atender, entregas interrumpidas y có
 con boleto, el límite del formulario de contacto y el cuadre con pey: pagos cuyo aviso no llegó que se recuperan (y se
 sirven solo si son recientes), el tiempo de gracia del aviso y que nada se registre dos veces.
 
-### Con hardware
+### El módulo de hardware (en desarrollo)
 
-Las conexiones, el protocolo y los pasos para cargar el ESP32 están en [firmware/README.md](firmware/README.md). La
-lista de compras y el banco de pruebas (monedero de 12 V y bomba) están en [docs/hardware-mvp.md](docs/hardware-mvp.md).
+Es la pieza que estamos construyendo ahora: un módulo con ESP32 y WiFi que se conecta al monedero de la máquina, sin
+cambiar su tarjeta. Cada vez que llega un pago con QR, el módulo **simula el pago con monedas**: la tarjeta recibe el
+mismo crédito que darían las monedas y sirve como siempre. Las monedas siguen funcionando igual y, si se quita el
+módulo, la máquina queda como estaba.
+
+Hoy se prueba en laboratorio con un monedero real. El firmware y su protocolo con el Worker están en
+[firmware/](firmware/README.md); su lógica de entrega se prueba en la PC con `npm run test:firmware`.
 
 ## Seguridad y reglas de cobro
 
@@ -250,7 +251,7 @@ Todo corre en una cuenta de Cloudflare: **Worker** con archivos estáticos, **D1
 | [web/](web) | Landing con la demo, portal del dueño y dibujo del QR (sin frameworks) |
 | [firmware/](firmware) | Módulo ESP32 |
 | [herramientas/](herramientas) | Simuladores de pago y de máquina, y las pruebas de punta a punta |
-| [docs/](docs) | MVP, plan, hardware, investigación de mercado y prospectos |
+| [docs/](docs) | Plan del software y textos de la entrega |
 | [docs/marca/](docs/marca/README.md) y [brand/](brand) | Identidad de marca v2: logo, colores, tipografías y tono; archivos vectoriales del logo |
 | [odd/tasks/](odd/tasks) | Bitácora del desarrollo: especificación, tareas, evidencia de pruebas y revisiones |
 
@@ -288,8 +289,8 @@ Para cumplir con la declaración de código previo de las bases:
 
 ## Limitaciones conocidas
 
-- **Hardware sin probar en placa.** La lógica de entrega del firmware se prueba en la PC y su protocolo con el
-  simulador, pero falta compilar el sketch completo para el ESP32 y probarlo con un monedero real.
+- **Hardware en desarrollo.** El módulo se está construyendo y probando en laboratorio con un monedero real; todavía no
+  se instala en una máquina. La lógica de entrega del firmware ya se prueba en la PC y su protocolo con el simulador.
 - **Cuenta CoDi de pruebas en la demo.** Mientras pey aprueba la cuenta propia del proyecto, el QR de la demo cobra a
   la cuenta "Pruebas Pey", así que el banco muestra el nombre de su titular y no el de Sin Morralla.
 - **Un solo cliente.** El portal es de un dueño; la multitenencia es el siguiente paso.
@@ -308,16 +309,15 @@ Para cumplir con la declaración de código previo de las bases:
 - **Para el cliente:** compra agua aunque no traiga morralla, con la app que ya tiene.
 - **Para CoDi:** lleva los pagos digitales a un lugar donde hoy solo hay monedas, con un costo de entrada bajo (el
   material del módulo cuesta entre $700 y $1,500 por máquina en el piloto).
-- **Escala:** el mismo módulo sirve para cualquier máquina que cuente monedas por pulsos: juegos montables,
-  masajeadores, lavanderías y autolavados ([docs/prospectos-segmentos.md](docs/prospectos-segmentos.md)).
+- **Escala:** el mismo módulo sirve para cualquier máquina que funcione con monedas: juegos montables, masajeadores,
+  lavanderías y autolavados.
 
 ## Siguientes pasos
 
-1. Probar el módulo en el banco de pruebas con un monedero de 12 V y ajustar el ancho del pulso.
+1. Terminar el prototipo del módulo en laboratorio (en curso) y probarlo con un monedero real.
 2. Piloto en un despachador de agua real con un dueño que ya aceptó probarlo.
-3. Probar el QR sin monto y el modo de crédito acumulado con botón.
-4. Multitenencia: un portal por dueño y una cuenta de pey por dueño.
-5. Configurar el WiFi del módulo desde el celular y fijar el certificado del servidor.
+3. Un portal por dueño, cada uno cobrando a su propia cuenta CoDi.
+4. Más allá del cobro: cada máquina conectada, con los datos de su operación al alcance del dueño.
 
 ## Equipo
 
