@@ -1021,3 +1021,12 @@ html:not(.con-movimiento) .reglas li:hover {
     padding: 20px;
   }
 }
+
+/* El nombre del producto dentro de un texto: con la tipografía y el color de la marca, para que se lea como nombre. */
+.nombre-marca {
+  color: var(--azul);
+  font-family: var(--titulos);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
