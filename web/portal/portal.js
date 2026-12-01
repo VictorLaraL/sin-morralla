@@ -154,8 +154,8 @@ function pintar() {
   const cifra = (titulo, valor, detalle) =>
     h("dl", { class: "cifra tarjeta" }, h("dt", {}, titulo), h("dd", {}, valor), detalle ? h("div", { class: "detalle" }, detalle) : null);
   $("cifras").replaceChildren(
-    cifra("Ventas CoDi de hoy", deCentavos(datos.hoy.totalCentavos), `${datos.hoy.pagos} pagos`),
-    cifra("Últimos 7 días", deCentavos(datos.semana.totalCentavos), `${datos.semana.pagos} pagos`),
+    cifra("Ventas CoDi de hoy", deCentavos(datos.hoy.totalCentavos), pagosTexto(datos.hoy.pagos)),
+    cifra("Últimos 7 días", deCentavos(datos.semana.totalCentavos), pagosTexto(datos.semana.pagos)),
     cifra("Máquinas en línea", `${enLinea} de ${fisicas.length}`, enLinea < fisicas.length ? "Revisa el WiFi del local" : "Todo en orden"),
     cifra("Interesados", String(datos.contactos), "desde la landing"),
   );
@@ -706,7 +706,8 @@ function pintarCuadre() {
 
   caja.hidden = false;
   caja.dataset.tono = v.tono;
-  caja.replaceChildren(
+  // replaceChildren convierte null en el texto "null": las partes que no aplican se quitan antes.
+  const partes = [
     h(
       "div",
       { class: "cuadre-cabeza" },
@@ -716,7 +717,8 @@ function pintarCuadre() {
     v.hayDatos ? h("dl", { class: "cuadre-lados" }, lado("Cobrado en pey", v.pey), lado("Registrado en Sin Morralla", v.sinMorralla)) : null,
     detalle.length > 0 ? h("ul", { class: "cuadre-detalle" }, detalle) : null,
     h("div", { class: "cuadre-pie" }, h("p", {}, revision + automatica), h("div", { class: "fila-botones" }, recuperar, revisar)),
-  );
+  ];
+  caja.replaceChildren(...partes.filter(Boolean));
 }
 
 // ---------- Calcomanía ----------
