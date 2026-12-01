@@ -58,6 +58,8 @@ contra `wrangler dev` + revisión en el navegador integrado.
 - **T8** Pruebas de punta a punta contra `wrangler dev` y en el navegador integrado; dejarlo corriendo en local.
 - **T9** README para jueces con un diagrama único (servicio + hardware), basado en la documentación de ganadores.
 - **T10** Publicar en Cloudflare (D1, deploy) y subir el repositorio a GitHub.
+- **T11** Conciliación con pey: cuadre del día por máquina y recuperación de los pagos cuyo aviso no llegó
+  (`GET /transaction/codi/qr/{id}`), cada minuto con el cron y desde el portal.
 
 Rutas: todo inline. Ninguna unidad cumple el disparador de escritor (no hay dos unidades independientes de varios
 minutos con superficies disjuntas que convenga paralelizar); la investigación de READMEs ganadores corre en un
@@ -198,6 +200,20 @@ explorador de solo lectura.
   de la barra lateral se marca al hacer clic o al llegar al final de la página. Descartadas con evidencia: el QR ya trae
   su margen blanco de 4 módulos (`web/qr.js`); nada hace referencia a `web/marca.svg`. Encontrado y corregido antes: las
   cifras repetían su animación de entrada en cada refresco y en cada pago en vivo.
+- **L27 (2026-12-01) T11 conciliación con pey:** "hay que investigarlo si la hay agregarlo de una vez a lo que falta
+  por cerrar la demo". La especificación pública de pey (`docs.pey.mx/openapi.json`, versión 2026-10-20) tiene
+  `GET /transaction/codi/qr/{id}` (20 por página, `nextToken`), `GET /transaction/api-key` y `GET /transaction/{id}`.
+  Antes, si un aviso no llegaba, el pago se perdía: el cron solo vencía créditos. Ahora el cron lee cada minuto la
+  última media hora de cobros del QR de cada máquina y registra lo que falte por el mismo camino que un aviso, con
+  `webhook_id = recuperado:<id>` y `pagos.recuperado = 1` (migración 0005). Reglas (`src/core/conciliacion.ts`):
+  45 s de gracia para el aviso normal; la máquina sirve solo si el pago tiene 3 minutos o menos, si no queda por
+  atender con nota; si pey reporta la misma clave de rastreo con otro identificador no se recupera nada en esa
+  máquina (protección por si los identificadores de la lista y del aviso no coinciden). Portal: tarjeta "Cuadre del día
+  con pey" (`GET /api/portal/cuadre`, visible para el jurado con claves recortadas) y botón para recuperar al momento
+  (`POST /api/portal/cuadre/recuperar`, solo el dueño); marca "Recuperado de pey" en los últimos pagos. En local el
+  "libro de pey" es la tabla `pey_simulado`, y la demo simulada apunta ahí su cobro. Pruebas: unitarias 48/48 (10
+  nuevas), e2e 45/45 (7 nuevas); navegador en 1280 px y 375 px con un cobro sin aviso que el botón recuperó, sin
+  errores en consola. Pendiente: comprobar en producción la forma real de la lista de cobros con un pago de $0.01.
 - **L9 T4 tamaño:** el commit del Worker de T4 pasa de ~400 líneas (≈470 de código y 113 de pruebas e2e) porque el
   ruteo de la demo, el portal y el difusor vive en el mismo `index.ts`; las validaciones van en un commit previo.
 - **L5 Evidencia previa:** prueba del 23 de noviembre: el mismo QR fijo de $0.01 aceptó dos pagos y pey registró dos

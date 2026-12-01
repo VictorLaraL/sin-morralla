@@ -16,7 +16,7 @@
 
 | Estado | |
 |---|---|
-| Software | Desplegado en Cloudflare (Worker, D1, Durable Object y cron). 36 pruebas unitarias, 35 de punta a punta y 8 de la lógica del firmware en verde |
+| Software | Desplegado en Cloudflare (Worker, D1, Durable Object y cron). 48 pruebas unitarias, 45 de punta a punta y 8 de la lógica del firmware en verde |
 | Pagos CoDi | QR fijo creado con el API de pey y probado con dos pagos reales al mismo QR (23 de noviembre de 2026) |
 | Demo pública | **Funcionando con pagos reales.** El 24 de noviembre de 2026 su QR de $0.01, creado con el API de pey, se pagó dos veces y el garrafón se llenó en vivo |
 | Hardware | Firmware escrito; su lógica de entrega se prueba en la PC y el protocolo con el simulador. Falta la prueba en placa con un monedero real |
@@ -40,13 +40,15 @@ máquina ya tiene. En la máquina se pega una **calcomanía con un QR CoDi fijo*
 La máquina no se modifica, las monedas siguen funcionando y, si un día se quita el módulo, todo queda como estaba.
 
 **Para el dueño** hay un portal con las ventas CoDi del día en vivo, el estado de cada máquina (en línea o no), la
-configuración del precio y de los pulsos, la calcomanía lista para imprimir y una lista de **pagos por atender**: los
-que la máquina no pudo servir, para devolverlos desde su banco si el cliente lo pide.
+configuración del precio y de los pulsos, la calcomanía lista para imprimir, una lista de **pagos por atender** (los
+que la máquina no pudo servir, para devolverlos desde su banco si el cliente lo pide) y el **cuadre del día con pey**:
+lo que pey cobró en el QR de cada máquina contra lo que registró Sin Morralla.
 
 **Reglas de cobro pensadas para la calle.** CoDi no da cambio: el QR trae el precio exacto y lo que se pague de más
 nunca se devuelve en monedas. Así nadie puede vaciar el cambio de la máquina pagando con CoDi. Un pago se sirve **una
 sola vez**, aunque pey repita el aviso o el módulo se reinicie a media entrega, y ningún pago se pierde: si no se
-sirvió, aparece en el portal.
+sirvió, aparece en el portal, y **si el aviso de pey nunca llega, Sin Morralla lo recupera consultando a pey** cada
+minuto.
 
 **Por qué CoDi y pey.** CoDi no tiene comisión para el cliente, todos los bancos lo tienen en su app y el dinero llega
 por SPEI con su clave de rastreo. Con el API de pey creamos un QR fijo por máquina (`POST /codi/qr` con
@@ -81,6 +83,7 @@ pago, el aviso de pey con firma válida, el pago registrado una sola vez para la
 | `POST /codi/qr` | Crea el QR fijo de cada máquina: con el precio exacto o con monto 0 si la máquina tiene varios llenados; `expiration: 0` y `metadata.maquina` | [src/worker/pey.ts](src/worker/pey.ts) |
 | Webhook `codi.qr.payment_received` | Avisa cada pago. Se verifica la firma (Standard Webhooks), se identifica la máquina por el IDC del QR y se registra pago y crédito en una sola transacción | [src/worker/webhook.ts](src/worker/webhook.ts), [src/core/firma.ts](src/core/firma.ts) |
 | Webhook `codi.pn.payment_received` | Se acepta y se registra (cobros enviados al celular), aunque el MVP solo usa QR | [src/core/pagos.ts](src/core/pagos.ts) |
+| `GET /transaction/codi/qr/{id}` | Cuadre y recuperación: cada minuto se leen los cobros del QR de cada máquina (paginados con `nextToken`) y se comparan con lo registrado. Un pago que pey cobró y cuyo aviso no llegó se registra por el mismo camino que un aviso, sin duplicar | [src/worker/conciliar.ts](src/worker/conciliar.ts), [src/core/conciliacion.ts](src/core/conciliacion.ts) |
 
 ## Cómo funciona por dentro
 
@@ -129,6 +132,7 @@ flowchart LR
   MON --> BOMBA
   ESP -->|"9 · confirma la entrega"| DEV
   CRON -->|"créditos no recogidos → por atender"| D1
+  CRON -->|"10 · ¿cobró pey algo sin aviso?"| PEY
   WEB -->|"crear el QR de la máquina"| PEY
 ```
 
@@ -152,6 +156,10 @@ flowchart LR
 9. **Confirma la entrega.** Si se perdió la confirmación, el Worker vuelve a mandar el crédito, el módulo lo reconoce
    como *hecho* y solo confirma. Si se fue la luz a media entrega, no repite pulsos: confirma como *parcial* y el pago
    aparece en el portal. Un cron vence cada minuto los créditos que ninguna máquina recogió en 10 minutos.
+10. **Cuadre con pey.** El mismo cron lee en pey los cobros del QR de cada máquina. Si pey cobró algo cuyo aviso no
+    llegó, lo registra marcado como *recuperado*: si el pago tiene menos de 3 minutos la máquina lo sirve; si no,
+    queda por atender, porque el cliente ya se fue. El portal muestra el cuadre del día y un botón para recuperar al
+    momento.
 
 ## Pruébalo
 
@@ -197,8 +205,8 @@ npm run dev                        # http://localhost:8787
 - **Pruebas:**
 
 ```bash
-npm test          # 36 pruebas unitarias: firma, lectura del aviso, pulsos, validaciones, boletos
-npm run e2e       # 35 pruebas de punta a punta contra npm run dev (en otra terminal)
+npm test          # 48 pruebas unitarias: firma, lectura del aviso, pulsos, validaciones, boletos, cuadre con pey
+npm run e2e       # 45 pruebas de punta a punta contra npm run dev (en otra terminal)
 npm run typecheck # tipos de TypeScript contra los bindings de Cloudflare
 npm run test:firmware  # 8 pruebas de la entrega en dos fases del ESP32 (necesita g++, clang++ o Visual Studio Build Tools)
 ```
@@ -206,7 +214,8 @@ npm run test:firmware  # 8 pruebas de la entrega en dos fases del ESP32 (necesit
 Las pruebas de punta a punta cubren, entre otras cosas: avisos sin firma rechazados, un pago que llega dos veces y se
 sirve una, la consulta larga que entrega en segundos, pagos menores al precio que no dan servicio, el ACK de un crédito
 ajeno, créditos que vencen y aparecen por atender, entregas interrumpidas y cómo se cierran, el WebSocket del portal
-con boleto y el límite del formulario de contacto.
+con boleto, el límite del formulario de contacto y el cuadre con pey: pagos cuyo aviso no llegó que se recuperan (y se
+sirven solo si son recientes), el tiempo de gracia del aviso y que nada se registre dos veces.
 
 ### Con hardware
 
@@ -221,6 +230,7 @@ lista de compras y el banco de pruebas (monedero de 12 V y bomba) están en [doc
 | Servir dos veces un pago | `transactionId` como llave única; pago y crédito en un solo batch de D1; el módulo guarda *en curso* y *hecho* |
 | Vaciar el cambio de la máquina | CoDi nunca devuelve monedas; lo pagado de más queda anotado, no se entrega |
 | Pagos que no se sirven | Vencen a los 10 minutos y aparecen en "Pagos por atender" con su clave de rastreo |
+| Un aviso de pey que nunca llega | Cada minuto se leen en pey los cobros de cada QR. Se espera 45 s al aviso normal; nada se registra dos veces (misma llave de transacción) y, si pey reporta un pago con la misma clave de rastreo y otro identificador, no se recupera nada de forma automática |
 | Un módulo robado o clonado | Token por máquina guardado como SHA-256; se cambia desde el portal y el anterior deja de servir |
 | Clave del portal expuesta | Solo viaja en el encabezado `Authorization`; el WebSocket usa un boleto firmado de 60 s |
 | Acceso del jurado | Clave aparte de solo lectura (`JURADO_TOKEN`): ve ventas y máquinas, cualquier cambio responde 403, las claves de rastreo salen recortadas y no ve a los interesados |

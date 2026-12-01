@@ -5,13 +5,13 @@ Textos listos para copiar en el formulario de entrega (bases §10.1). La entrega
 
 | Campo (§10.1) | Qué poner | Estado |
 |---|---|---|
-| 1. Nombre y descripción (máx. 500 palabras) | Sección 1 de este documento (426 palabras) | Listo |
+| 1. Nombre y descripción (máx. 500 palabras) | Sección 1 de este documento (463 palabras) | Listo |
 | 2. Demo pública | https://sinmorralla.com | Funcionando con pagos reales |
 | 2. Credenciales de prueba | Portal https://sinmorralla.com/portal/ con la clave de jurado (solo en el formulario, nunca en el repositorio) | Falta configurar `JURADO_TOKEN` |
 | 3. Video (máx. 3 minutos, público) | Link del video | Por grabar |
 | 4. Repositorio | https://github.com/VictorLaraL/sin-morralla | Listo |
 | 5. Componentes previos y de terceros | Sección 2 de este documento | Listo |
-| 6. Instrucciones de prueba (máx. 1000 palabras) | Sección 3 de este documento (503 palabras) | Listo; poner la clave de jurado |
+| 6. Instrucciones de prueba (máx. 1000 palabras) | Sección 3 de este documento (554 palabras) | Listo; poner la clave de jurado |
 | 7. Integrantes | Un integrante (cuenta personal) | Listo |
 
 **Pendiente antes de cerrar:** cambiar la demo a la cuenta CoDi propia "Sin Morralla" en cuanto pey la apruebe (nueva
@@ -50,17 +50,18 @@ máquina ya tiene. En la máquina se pega una **calcomanía con un QR CoDi fijo*
 La máquina no se modifica, las monedas siguen funcionando y, si un día se quita el módulo, todo queda como estaba.
 
 **Para el dueño** hay un portal con las ventas CoDi del día en vivo, el estado de cada máquina (en línea o no), la
-configuración del precio y de los pulsos, la calcomanía lista para imprimir y una lista de **pagos por atender**: los
-que la máquina no pudo servir, para devolverlos desde su banco si el cliente lo pide.
+configuración del precio y de los pulsos, la calcomanía lista para imprimir, una lista de **pagos por atender** (los
+que la máquina no pudo servir) y el **cuadre del día con pey**: lo que pey cobró contra lo que registró Sin Morralla.
 
 **Reglas de cobro pensadas para la calle.** CoDi no da cambio: el QR trae el precio exacto y lo que se pague de más
 nunca se devuelve en monedas. Así nadie puede vaciar el cambio de la máquina pagando con CoDi. Un pago se sirve **una
 sola vez**, aunque pey repita el aviso o el módulo se reinicie a media entrega, y ningún pago se pierde: si no se
-sirvió, aparece en el portal.
+sirvió, aparece en el portal, y si el aviso de pey no llega, Sin Morralla lo recupera consultando a pey.
 
 **Por qué CoDi y pey.** CoDi no tiene comisión para el cliente, todos los bancos lo tienen en su app y el dinero llega
 por SPEI con su clave de rastreo. Con el API de pey creamos un QR fijo por máquina (`POST /codi/qr` con
-`expiration: 0`) y recibimos cada pago por webhook. El 23 de noviembre comprobamos que **un mismo QR fijo acepta
+`expiration: 0`), recibimos cada pago por webhook y cada minuto leemos los cobros de cada QR
+(`GET /transaction/codi/qr/{id}`) para cuadrar el día. El 23 de noviembre comprobamos que **un mismo QR fijo acepta
 varios pagos**, que era la hipótesis que hacía posible poner una calcomanía en lugar de una pantalla.
 
 **La demo** de la landing es una máquina virtual con su propio QR real de **un centavo**: quien paga desde su banco ve cómo se
@@ -97,7 +98,10 @@ llena un garrafón en la página, en vivo, con el mismo camino que usaría una m
 2. Verás lo mismo que el dueño: ventas del día y de la semana, máquinas en línea, pagos por atender, últimos pagos y la
    calcomanía imprimible de cada máquina ("Ver calcomanía"). Las claves de rastreo se muestran recortadas y los datos
    de los interesados no se muestran.
-3. Deja el portal abierto y vuelve a pagar el QR de la demo: el pago aparece en vivo.
+3. Debajo de las cifras está el **cuadre del día con pey**: el Worker consulta en pey los cobros del QR de cada
+   máquina (`GET /transaction/codi/qr/{id}`) y los compara con lo registrado. Cada minuto recupera cualquier pago cuyo
+   aviso no haya llegado.
+4. Deja el portal abierto y vuelve a pagar el QR de la demo: el pago aparece en vivo y el cuadre se actualiza.
 
 En modo jurado no se puede cambiar nada; cualquier cambio responde "solo lectura".
 
@@ -118,9 +122,10 @@ npm run dev
 - Abre http://localhost:8787/portal/ con la clave `PORTAL_TOKEN` de tu `.dev.vars` (en local eres el dueño): crea el
   QR de la máquina "Despachador de agua", cambia su precio, genera el token del módulo, manda un pulso de prueba e
   imprime la calcomanía.
-- Pruebas automáticas: `npm test` (36 unitarias), `npm run e2e` con `npm run dev` corriendo en otra terminal (35 de
+- Pruebas automáticas: `npm test` (48 unitarias), `npm run e2e` con `npm run dev` corriendo en otra terminal (45 de
   punta a punta: firmas, pagos repetidos, consulta larga del módulo, créditos vencidos, entregas interrumpidas, modo
-  jurado) y `npm run test:firmware` (8 de la lógica del ESP32; necesita g++, clang++ o Visual Studio Build Tools).
+  jurado, recuperación de avisos perdidos) y `npm run test:firmware` (8 de la lógica del ESP32; necesita g++, clang++
+  o Visual Studio Build Tools).
 
 **4. El hardware**
 
@@ -129,5 +134,6 @@ nunca se sirve dos veces aunque se vaya la luz. El sketch completo todavía no s
 real; su lógica de entrega sí se prueba en la PC.
 
 **Dónde mirar en el código:** `src/worker/pey.ts` (creación del QR en pey), `src/worker/webhook.ts` y
-`src/core/firma.ts` (aviso firmado e idempotencia), `src/worker/dispositivo.ts` (consulta larga del módulo) y
+`src/core/firma.ts` (aviso firmado e idempotencia), `src/worker/conciliar.ts` y `src/core/conciliacion.ts` (cuadre y
+recuperación con pey), `src/worker/dispositivo.ts` (consulta larga del módulo) y
 `firmware/sin-morralla-esp32/entrega.h` (entrega en dos fases).
