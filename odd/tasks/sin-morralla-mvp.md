@@ -248,6 +248,11 @@ explorador de solo lectura.
   blanco. Descartadas con evidencia: `normalizarPago` siempre da una fecha ISO en UTC (`src/core/pagos.ts`); los
   eventos de log renombrados nacieron hoy y nunca se publicaron, así que no hay alertas que dependan de ellos; la
   clave repetida dentro de la ventana ya la prueba la e2e del aviso tardío. Pruebas: unitarias 68/68, e2e 49/49.
+  **Cuarta ronda (`da7c6a5..dcb6413`): aprobada y confirmada.** Atendidas: "ya no hay tiempo" es un símbolo propio
+  (`SIN_TIEMPO`) y un `null` de pey vuelve a ser un error; la cadencia de la rotación vive en el núcleo y una prueba
+  la compara con `triggers.crons` de wrangler.jsonc. Aceptadas como pendientes menores: pruebas del corte por tiempo
+  dentro del Worker (el núcleo sí las tiene) y de una fecha ilegible (no ocurre con `normalizarPago`). Pruebas:
+  unitarias 69/69, e2e 49/49.
 - **L9 T4 tamaño:** el commit del Worker de T4 pasa de ~400 líneas (≈470 de código y 113 de pruebas e2e) porque el
   ruteo de la demo, el portal y el difusor vive en el mismo `index.ts`; las validaciones van en un commit previo.
 - **L5 Evidencia previa:** prueba del 23 de noviembre: el mismo QR fijo de $0.01 aceptó dos pagos y pey registró dos
