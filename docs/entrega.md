@@ -122,7 +122,7 @@ npm run dev
 - Abre http://localhost:8787/portal/ con la clave `PORTAL_TOKEN` de tu `.dev.vars` (en local eres el dueño): crea el
   QR de la máquina "Despachador de agua", cambia su precio, genera el token del módulo, manda un pulso de prueba e
   imprime la calcomanía.
-- Pruebas automáticas: `npm test` (48 unitarias), `npm run e2e` con `npm run dev` corriendo en otra terminal (45 de
+- Pruebas automáticas: `npm test` (64 unitarias), `npm run e2e` con `npm run dev` corriendo en otra terminal (47 de
   punta a punta: firmas, pagos repetidos, consulta larga del módulo, créditos vencidos, entregas interrumpidas, modo
   jurado, recuperación de avisos perdidos) y `npm run test:firmware` (8 de la lógica del ESP32; necesita g++, clang++
   o Visual Studio Build Tools).

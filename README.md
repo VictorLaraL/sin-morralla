@@ -16,7 +16,7 @@
 
 | Estado | |
 |---|---|
-| Software | Desplegado en Cloudflare (Worker, D1, Durable Object y cron). 48 pruebas unitarias, 45 de punta a punta y 8 de la lógica del firmware en verde |
+| Software | Desplegado en Cloudflare (Worker, D1, Durable Object y cron). 64 pruebas unitarias, 47 de punta a punta y 8 de la lógica del firmware en verde |
 | Pagos CoDi | QR fijo creado con el API de pey y probado con dos pagos reales al mismo QR (23 de noviembre de 2026) |
 | Demo pública | **Funcionando con pagos reales.** El 24 de noviembre de 2026 su QR de $0.01, creado con el API de pey, se pagó dos veces y el garrafón se llenó en vivo |
 | Hardware | Firmware escrito; su lógica de entrega se prueba en la PC y el protocolo con el simulador. Falta la prueba en placa con un monedero real |
@@ -205,8 +205,8 @@ npm run dev                        # http://localhost:8787
 - **Pruebas:**
 
 ```bash
-npm test          # 48 pruebas unitarias: firma, lectura del aviso, pulsos, validaciones, boletos, cuadre con pey
-npm run e2e       # 45 pruebas de punta a punta contra npm run dev (en otra terminal)
+npm test          # 64 pruebas unitarias: firma, lectura del aviso, pulsos, validaciones, boletos, cuadre con pey y su vista
+npm run e2e       # 47 pruebas de punta a punta contra npm run dev (en otra terminal)
 npm run typecheck # tipos de TypeScript contra los bindings de Cloudflare
 npm run test:firmware  # 8 pruebas de la entrega en dos fases del ESP32 (necesita g++, clang++ o Visual Studio Build Tools)
 ```
@@ -230,7 +230,7 @@ lista de compras y el banco de pruebas (monedero de 12 V y bomba) están en [doc
 | Servir dos veces un pago | `transactionId` como llave única; pago y crédito en un solo batch de D1; el módulo guarda *en curso* y *hecho* |
 | Vaciar el cambio de la máquina | CoDi nunca devuelve monedas; lo pagado de más queda anotado, no se entrega |
 | Pagos que no se sirven | Vencen a los 10 minutos y aparecen en "Pagos por atender" con su clave de rastreo |
-| Un aviso de pey que nunca llega | Cada minuto se leen en pey los cobros de cada QR. Se espera 45 s al aviso normal; nada se registra dos veces (misma llave de transacción) y, si pey reporta un pago con la misma clave de rastreo y otro identificador, no se recupera nada de forma automática |
+| Un aviso de pey que nunca llega | Cada minuto se leen en pey los cobros de cada QR (con tope de páginas y de tiempo, y alto ante un 429). Se espera 45 s al aviso normal. Nada se registra dos veces: ni con la misma llave de transacción ni con la misma clave de rastreo SPEI en el mismo QR y monto. Solo se recupera solo un cobro con clave de rastreo, y nada en una máquina donde los identificadores de pey no se pueden comparar |
 | Un módulo robado o clonado | Token por máquina guardado como SHA-256; se cambia desde el portal y el anterior deja de servir |
 | Clave del portal expuesta | Solo viaja en el encabezado `Authorization`; el WebSocket usa un boleto firmado de 60 s |
 | Acceso del jurado | Clave aparte de solo lectura (`JURADO_TOKEN`): ve ventas y máquinas, cualquier cambio responde 403, las claves de rastreo salen recortadas y no ve a los interesados |

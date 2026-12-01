@@ -214,6 +214,23 @@ explorador de solo lectura.
   "libro de pey" es la tabla `pey_simulado`, y la demo simulada apunta ahí su cobro. Pruebas: unitarias 48/48 (10
   nuevas), e2e 45/45 (7 nuevas); navegador en 1280 px y 375 px con un cobro sin aviso que el botón recuperó, sin
   errores en consola. Pendiente: comprobar en producción la forma real de la lista de cobros con un pago de $0.01.
+- **L28 RDD T11 (`35db7e6..652804d`):** conciliación (`b949188`, riesgo alto, lentes riesgo, confiabilidad y
+  resiliencia, escalada por concurrencia) y tarjeta del portal (`75236f0`, escalada por ser la vista del jurado):
+  **aprobadas y confirmadas**, con advertencias atendidas con pruebas en `e6de550` y `d9570b0`:
+  - Un pago recuperado con un identificador y su aviso tardío con otro se servían dos veces. Ahora el `INSERT` del pago
+    también lo reconoce por su clave de rastreo (mismo QR y monto; migración 0006 con su índice), solo se recupera solo
+    un cobro con clave de rastreo y nada en una máquina donde pey y Sin Morralla tienen pagos sin ningún identificador
+    en común.
+  - La lectura paginada de pey no tenía pruebas: pasa a `leerCobros` en el núcleo con pruebas de `nextToken`, corte
+    por fecha, tope de páginas, cobros ilegibles y respuestas con otra forma.
+  - El cron podía alargarse y encimarse con pey lento: ahora lee 3 páginas por QR, se detiene ante un 429 y no empieza
+    otra máquina después de 25 s. El inicio del periodo se redondea al segundo en los dos lados.
+  - Portal: la decisión de tono y conteos pasa a `web/portal/cuadre.js` con 8 pruebas; se ignoran respuestas viejas o
+    posteriores a "Salir"; una respuesta incompleta no rompe la tarjeta; el título concuerda en número; la cadencia la
+    manda el servidor; un error al refrescar ya no invita a recuperar dos veces; el rojo usa el token de la marca.
+  - Una prueba vieja usaba siempre la clave de rastreo "SIM" y chocó con la nueva regla en la base local; ahora usa
+    una clave única por corrida, como un pago real.
+  Pruebas: unitarias 64/64, e2e 47/47, navegador sin errores.
 - **L9 T4 tamaño:** el commit del Worker de T4 pasa de ~400 líneas (≈470 de código y 113 de pruebas e2e) porque el
   ruteo de la demo, el portal y el difusor vive en el mismo `index.ts`; las validaciones van en un commit previo.
 - **L5 Evidencia previa:** prueba del 23 de noviembre: el mismo QR fijo de $0.01 aceptó dos pagos y pey registró dos
