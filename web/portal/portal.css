@@ -193,11 +193,6 @@ body:has(#bloque-contactos[hidden]) .secciones .solo-dueno {
   .secciones a.activa {
     box-shadow: inset 0 -2px 0 var(--agua);
   }
-
-  .titulo-panel,
-  .bloque-cabeza h2 {
-    scroll-margin-top: 130px;
-  }
 }
 
 /* Escritorio con sesión: barra lateral fija en Azul Profundo. */
@@ -262,11 +257,18 @@ body:has(#bloque-contactos[hidden]) .secciones .solo-dueno {
     max-width: 1160px;
     margin: 0 40px 0 calc(var(--ancho-lateral) + 40px);
   }
+}
 
-  .titulo-panel,
-  .bloque-cabeza h2 {
-    scroll-margin-top: 28px;
-  }
+/* Cuántos pagos hay por atender, junto a su enlace en la barra. */
+.secciones .cuenta {
+  min-width: 22px;
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--rojo);
+  color: #fff;
+  font: 600 12px/1.5 var(--mono);
+  text-align: center;
 }
 
 /* ---------- Panel ---------- */
@@ -510,6 +512,24 @@ body:has(#bloque-contactos[hidden]) .secciones .solo-dueno {
 
 .bloque {
   margin-top: 52px;
+}
+
+/* Cada apartado es una pantalla: solo se ve la elegida en la barra, con su título del mismo tamaño que "Hoy". */
+#panel .pantalla:not(.visible) {
+  display: none;
+}
+
+#panel .bloque.pantalla {
+  margin-top: 0;
+}
+
+#panel .pantalla .bloque-cabeza h2 {
+  font-size: 34px;
+  letter-spacing: -0.03em;
+}
+
+#panel .pantalla [tabindex="-1"]:focus {
+  outline: none;
 }
 
 .bloque-cabeza h2 {
@@ -1051,7 +1071,8 @@ dialog[open] {
     padding-top: 24px;
   }
 
-  .titulo-panel {
+  .titulo-panel,
+  #panel .pantalla .bloque-cabeza h2 {
     font-size: 30px;
   }
 

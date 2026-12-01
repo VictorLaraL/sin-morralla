@@ -33,11 +33,11 @@
       </a>
       <span class="lateral-titulo">Portal del dueño</span>
       <nav class="secciones" aria-label="Secciones del portal">
-        <a href="#hoy-titulo" data-seccion="hoy-titulo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V10M10 19V5M16 19v-7M21 19H3"/></svg>Hoy</a>
-        <a href="#atender-titulo" data-seccion="atender-titulo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>Por atender</a>
-        <a href="#maquinas-titulo" data-seccion="maquinas-titulo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M9 8h6M12 13.5s-2 2.2-2 3.4a2 2 0 0 0 4 0c0-1.2-2-3.4-2-3.4Z"/></svg>Máquinas</a>
-        <a href="#pagos-titulo" data-seccion="pagos-titulo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Últimos pagos</a>
-        <a href="#contactos-titulo" data-seccion="contactos-titulo" class="solo-dueno"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.5"/><path d="M3 19.5c.8-3.2 3.2-5 6-5s5.2 1.8 6 5M16 5.5a3.5 3.5 0 0 1 0 6.5M17.5 14.6c1.8.6 3 2.4 3.5 4.9"/></svg>Interesados</a>
+        <a href="#/hoy" data-pantalla="hoy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V10M10 19V5M16 19v-7M21 19H3"/></svg>Hoy</a>
+        <a href="#/por-atender" data-pantalla="por-atender"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>Por atender<span class="cuenta" id="cuenta-atender" hidden></span></a>
+        <a href="#/maquinas" data-pantalla="maquinas"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M9 8h6M12 13.5s-2 2.2-2 3.4a2 2 0 0 0 4 0c0-1.2-2-3.4-2-3.4Z"/></svg>Máquinas</a>
+        <a href="#/pagos" data-pantalla="pagos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Últimos pagos</a>
+        <a href="#/interesados" data-pantalla="interesados" class="solo-dueno"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.5"/><path d="M3 19.5c.8-3.2 3.2-5 6-5s5.2 1.8 6 5M16 5.5a3.5 3.5 0 0 1 0 6.5M17.5 14.6c1.8.6 3 2.4 3.5 4.9"/></svg>Interesados</a>
       </nav>
       <nav class="menu" aria-label="Portal">
         <span class="etiqueta" id="vivo" hidden><span class="punto"></span><span>En vivo</span></span>
@@ -67,39 +67,40 @@
         Los cambios están desactivados, las claves de rastreo se muestran recortadas y los datos de los interesados no se
         muestran. Para ver un pago en vivo, paga el QR de la demo en la landing con esta página abierta.
       </p>
-      <section aria-labelledby="hoy-titulo">
-        <h1 id="hoy-titulo" class="titulo-panel">Hoy</h1>
+      <!-- Cada apartado es una pantalla: solo se ve la que se elige en la barra (portal.js, "Pantallas"). -->
+      <section class="pantalla" data-pantalla="hoy" aria-labelledby="hoy-titulo">
+        <h1 id="hoy-titulo" class="titulo-panel" tabindex="-1">Hoy</h1>
         <div class="cifras" id="cifras"></div>
         <!-- Cuadre del día: lo que pey cobró en el QR de cada máquina contra lo que registró Sin Morralla. -->
         <section class="cuadre tarjeta" id="cuadre" aria-live="polite" hidden></section>
       </section>
 
-      <section class="bloque" aria-labelledby="atender-titulo">
+      <section class="bloque pantalla" data-pantalla="por-atender" aria-labelledby="atender-titulo">
         <div class="bloque-cabeza">
-          <h2 id="atender-titulo">Pagos por atender</h2>
+          <h2 id="atender-titulo" tabindex="-1">Pagos por atender</h2>
           <p>Pagos que la máquina no sirvió. Devuélvelos desde tu banco si el cliente lo pide y márcalos aquí.</p>
         </div>
         <div id="por-atender"></div>
       </section>
 
-      <section class="bloque" aria-labelledby="maquinas-titulo">
+      <section class="bloque pantalla" data-pantalla="maquinas" aria-labelledby="maquinas-titulo">
         <div class="bloque-cabeza">
-          <h2 id="maquinas-titulo">Máquinas</h2>
+          <h2 id="maquinas-titulo" tabindex="-1">Máquinas</h2>
           <p>Precio del QR, pulsos del monedero, calcomanía y módulo.</p>
         </div>
         <div class="maquinas-lista" id="maquinas"></div>
       </section>
 
-      <section class="bloque" aria-labelledby="pagos-titulo">
+      <section class="bloque pantalla" data-pantalla="pagos" aria-labelledby="pagos-titulo">
         <div class="bloque-cabeza">
-          <h2 id="pagos-titulo">Últimos pagos CoDi</h2>
+          <h2 id="pagos-titulo" tabindex="-1">Últimos pagos CoDi</h2>
         </div>
         <div class="tabla-caja" id="pagos"></div>
       </section>
 
-      <section class="bloque" id="bloque-contactos" aria-labelledby="contactos-titulo">
+      <section class="bloque pantalla" data-pantalla="interesados" id="bloque-contactos" aria-labelledby="contactos-titulo">
         <div class="bloque-cabeza">
-          <h2 id="contactos-titulo">Interesados</h2>
+          <h2 id="contactos-titulo" tabindex="-1">Interesados</h2>
           <p>Personas que dejaron sus datos en la landing.</p>
         </div>
         <button class="boton secundario chico" id="ver-contactos" type="button">Ver interesados</button>

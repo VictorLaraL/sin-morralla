@@ -91,6 +91,7 @@ function salir(mensaje) {
   paginas.atender = 1;
   tokensRecientes.clear();
   $("modo-jurado").hidden = true;
+  $("cuenta-atender").hidden = true;
   olvidarCuadre();
   for (const id of ["cifras", "cuadre", "por-atender", "maquinas", "pagos", "contactos"]) $(id).replaceChildren();
   $("cuadre").hidden = true;
@@ -191,6 +192,11 @@ function controlesPagina(p, lista) {
 }
 
 function pintarPorAtender() {
+  const pendientes = datos.porAtenderPaginacion.total;
+  const cuenta = $("cuenta-atender");
+  cuenta.hidden = pendientes === 0;
+  cuenta.textContent = pendientes > 99 ? "99+" : String(pendientes);
+  cuenta.setAttribute("aria-label", `${pendientes} por atender`);
   const caja = $("por-atender");
   if (datos.porAtender.length === 0) {
     caja.replaceChildren(h("p", { class: "vacio" }, "Nada por atender. Todos los pagos se sirvieron."));
@@ -843,6 +849,7 @@ setInterval(() => {
 function mostrarPanel() {
   $("entrar").hidden = true;
   $("panel").hidden = false;
+  mostrarPantalla(pantallaPedida());
   $("salir").hidden = false;
   conectarVivo();
   cargarCuadre().catch(() => {});
@@ -850,44 +857,42 @@ function mostrarPanel() {
 
 if (clave) cargar().then(mostrarPanel, () => {});
 
-// ---------- Barra lateral: marca la sección que se está viendo ----------
+// ---------- Pantallas ----------
+// Cada apartado del portal es una pantalla. La barra cambia de pantalla (no baja la página) y la dirección queda
+// como #/maquinas, así que "atrás" del navegador y los enlaces directos funcionan. Las direcciones empiezan con "/"
+// para no coincidir con ningún id de la página (el navegador intentaría bajar hasta él).
 
-const enlacesSeccion = [...document.querySelectorAll(".secciones a[data-seccion]")];
+const PANTALLAS = ["hoy", "por-atender", "maquinas", "pagos", "interesados"];
+const enlacesPantalla = [...document.querySelectorAll(".secciones a[data-pantalla]")];
 
-function marcarSeccion(id) {
-  for (const a of enlacesSeccion) {
-    const activo = a.dataset.seccion === id;
+function pantallaPedida() {
+  const pedida = location.hash.replace(/^#\/?/, "");
+  if (!PANTALLAS.includes(pedida)) return "hoy";
+  // El jurado no ve a los interesados: esa pantalla no existe para él.
+  if (pedida === "interesados" && soloLectura()) return "hoy";
+  return pedida;
+}
+
+function mostrarPantalla(nombre, { enfocar = false } = {}) {
+  for (const s of document.querySelectorAll("#panel .pantalla")) s.classList.toggle("visible", s.dataset.pantalla === nombre);
+  for (const a of enlacesPantalla) {
+    const activo = a.dataset.pantalla === nombre;
     a.classList.toggle("activa", activo);
-    if (activo) a.setAttribute("aria-current", "location");
-    else a.removeAttribute("aria-current");
+    if (activo) {
+      a.setAttribute("aria-current", "page");
+      // En celular la barra es una fila que se desliza: la pestaña elegida se recorre hasta verse completa. Se mueve
+      // la fila directamente (sin scrollIntoView, que con el desplazamiento suave se cancelaba con el scrollTo).
+      const fila = a.parentElement.getBoundingClientRect();
+      const pestana = a.getBoundingClientRect();
+      if (pestana.left < fila.left) a.parentElement.scrollLeft -= fila.left - pestana.left + 16;
+      else if (pestana.right > fila.right) a.parentElement.scrollLeft += pestana.right - fila.right + 16;
+    } else a.removeAttribute("aria-current");
   }
+  scrollTo({ top: 0 });
+  // Al cambiar de pantalla, el lector de pantalla y el teclado empiezan en su título.
+  if (enfocar) document.querySelector(`#panel .pantalla.visible [tabindex="-1"]`)?.focus({ preventScroll: true });
 }
 
-for (const a of enlacesSeccion) a.addEventListener("click", () => marcarSeccion(a.dataset.seccion));
-
-// La última sección puede no llegar a la franja que observa el espía si la página no baja lo suficiente:
-// al tocar el final de la página se marca la última sección visible.
-addEventListener(
-  "scroll",
-  () => {
-    if (innerHeight + scrollY < document.documentElement.scrollHeight - 4) return;
-    const visibles = enlacesSeccion.filter((a) => a.offsetParent !== null);
-    const ultima = visibles.at(-1);
-    if (ultima) marcarSeccion(ultima.dataset.seccion);
-  },
-  { passive: true },
-);
-
-if ("IntersectionObserver" in window && enlacesSeccion.length > 0) {
-  const espia = new IntersectionObserver(
-    (entradas) => {
-      const visible = entradas.find((e) => e.isIntersecting);
-      if (visible) marcarSeccion(visible.target.id);
-    },
-    { rootMargin: "-15% 0px -70% 0px" },
-  );
-  for (const a of enlacesSeccion) {
-    const destino = document.getElementById(a.dataset.seccion);
-    if (destino) espia.observe(destino);
-  }
-}
+addEventListener("hashchange", () => {
+  if (!$("panel").hidden) mostrarPantalla(pantallaPedida(), { enfocar: true });
+});
