@@ -10,7 +10,9 @@
 import {
   cuadrar,
   decisionRecuperado,
-  listoParaRecuperar,
+  inicioEnSegundos,
+  leerCobros,
+  motivoNoRecuperable,
   transaccionDeQr,
   type Cuadre,
   type PagoRegistrado,
@@ -21,16 +23,31 @@ import { registrarPago, type FilaMaquina } from "./db.ts";
 import { log } from "./http.ts";
 import { ubicarPago, type PagoProcesado } from "./webhook.ts";
 
-const PAGINAS_MAXIMAS = 10; // 20 cobros por página: hasta 200 cobros por QR en el periodo revisado
+/** Cada cuánto corre la revisión automática. Debe coincidir con `triggers.crons` de wrangler.jsonc. */
+export const REVISION_AUTOMATICA_MIN = 1;
 
-type Objeto = Record<string, unknown>;
+/** Tope de tiempo por página pedida a pey. */
+const ESPERA_PEY_MS = 8_000;
 
-const esObjeto = (valor: unknown): valor is Objeto => typeof valor === "object" && valor !== null && !Array.isArray(valor);
+export interface LimitesLectura {
+  /** Páginas de 20 cobros por QR. */
+  paginasMaximas: number;
+  /** Después de este tiempo ya no se empieza otra máquina: la corrida termina antes de la siguiente. */
+  presupuestoMs: number;
+}
+
+/** El cron mira solo la última media hora: con 3 páginas (60 cobros por QR) basta y la corrida dura segundos. */
+export const LIMITES_CRON: LimitesLectura = { paginasMaximas: 3, presupuestoMs: 25_000 };
+/** El cuadre del día del portal lee más, pero también con tope. */
+export const LIMITES_PORTAL: LimitesLectura = { paginasMaximas: 10, presupuestoMs: 25_000 };
 
 const simulado = (env: Env) => !env.PEY_API_KEY && env.SIMULACION === "1";
 
 /** true si hay con quién conciliar: pey real (API key) o el libro simulado de pey. */
 export const conciliacionDisponible = (env: Env) => Boolean(env.PEY_API_KEY) || env.SIMULACION === "1";
+
+/** pey pidió bajar el ritmo (429): no se consulta ninguna otra máquina en esta corrida. */
+class LimiteDePey extends Error {}
 
 // ---------- Libro simulado de pey (solo en local) ----------
 
@@ -71,11 +88,32 @@ export async function apuntarEnPeySimulado(db: D1Database, f: FilaSimulada): Pro
 
 // ---------- Lectura de pey ----------
 
-/**
- * Cobros pagados del QR desde `desdeSeg` (segundos Unix), según pey.
- * `completo` es false si se dejó de leer antes de llegar a esa fecha.
- */
-export async function cobrosDelQr(env: Env, qrId: string, desdeSeg: number): Promise<{ transacciones: TransaccionPey[]; completo: boolean }> {
+/** Pide a pey una página de cobros del QR. Un 429 detiene la corrida; cualquier otra falla es un error de la máquina. */
+function pedirPaginaDePey(env: Env, qrId: string) {
+  return async (nextToken: string | null): Promise<unknown> => {
+    const consulta = nextToken ? `?nextToken=${encodeURIComponent(nextToken)}` : "";
+    const respuesta = await fetch(`https://api.pey.mx/transaction/codi/qr/${encodeURIComponent(qrId)}${consulta}`, {
+      headers: { Authorization: `Bearer ${env.PEY_API_KEY}` },
+      signal: AbortSignal.timeout(ESPERA_PEY_MS),
+    });
+    const texto = await respuesta.text();
+    if (respuesta.status === 429) throw new LimiteDePey("pey pidió bajar el ritmo (429)");
+    if (!respuesta.ok) throw new Error(`pey respondió ${respuesta.status}: ${texto.slice(0, 200)}`);
+    try {
+      return JSON.parse(texto);
+    } catch {
+      throw new Error("pey no regresó JSON");
+    }
+  };
+}
+
+/** Cobros pagados del QR desde `desdeSeg` (segundos Unix), según pey. */
+export async function cobrosDelQr(
+  env: Env,
+  qrId: string,
+  desdeSeg: number,
+  paginasMaximas: number,
+): Promise<{ transacciones: TransaccionPey[]; completo: boolean }> {
   if (simulado(env)) {
     const { results } = await env.DB.prepare("SELECT * FROM pey_simulado WHERE codi_qr_id = ? AND fecha_seg >= ? ORDER BY fecha_seg DESC")
       .bind(qrId, desdeSeg)
@@ -84,47 +122,10 @@ export async function cobrosDelQr(env: Env, qrId: string, desdeSeg: number): Pro
     return { transacciones, completo: true };
   }
   if (!env.PEY_API_KEY) throw new Error("Falta configurar PEY_API_KEY");
-
-  const transacciones: TransaccionPey[] = [];
-  let irreconocibles = 0;
-  let siguiente: string | null = null;
-  try {
-    for (let pagina = 0; pagina < PAGINAS_MAXIMAS; pagina++) {
-      const consulta = siguiente ? `?nextToken=${encodeURIComponent(siguiente)}` : "";
-      const respuesta = await fetch(`https://api.pey.mx/transaction/codi/qr/${encodeURIComponent(qrId)}${consulta}`, {
-        headers: { Authorization: `Bearer ${env.PEY_API_KEY}` },
-        signal: AbortSignal.timeout(10_000),
-      });
-      const texto = await respuesta.text();
-      if (!respuesta.ok) throw new Error(`pey respondió ${respuesta.status}: ${texto.slice(0, 200)}`);
-      let cuerpo: unknown;
-      try {
-        cuerpo = JSON.parse(texto);
-      } catch {
-        throw new Error("pey no regresó JSON");
-      }
-      if (!esObjeto(cuerpo) || !Array.isArray(cuerpo.items)) throw new Error("pey regresó una lista de cobros con otra forma");
-
-      // Vienen del más reciente al más antiguo: al pasar la fecha de inicio ya no hace falta leer más.
-      let llegoAlInicio = false;
-      for (const item of cuerpo.items as unknown[]) {
-        const fecha = esObjeto(item) ? Number(item.datePaid ?? item.dateCreated) : NaN;
-        if (Number.isFinite(fecha) && fecha < desdeSeg) {
-          llegoAlInicio = true;
-          continue;
-        }
-        const t = transaccionDeQr(item, qrId);
-        if (t) transacciones.push(t);
-        else if (esObjeto(item) && item.status === "PAID") irreconocibles++;
-      }
-      siguiente = typeof cuerpo.nextToken === "string" && cuerpo.nextToken ? cuerpo.nextToken : null;
-      if (llegoAlInicio || !siguiente) return { transacciones, completo: true };
-    }
-    return { transacciones, completo: false };
-  } finally {
-    // Un cobro pagado que no se pudo leer no se recupera: queda en el log para revisarlo a mano.
-    if (irreconocibles > 0) log("cobros_pey_irreconocibles", { qrId, cuantos: irreconocibles });
-  }
+  const r = await leerCobros(pedirPaginaDePey(env, qrId), qrId, desdeSeg, paginasMaximas);
+  // Un cobro pagado que no se pudo leer no se recupera: queda en el log para revisarlo a mano.
+  if (r.irreconocibles > 0) log("cobros_pey_irreconocibles", { qrId, cuantos: r.irreconocibles });
+  return r;
 }
 
 // ---------- Cuadre ----------
@@ -150,10 +151,16 @@ export async function maquinasConQr(db: D1Database): Promise<Array<FilaMaquina &
 }
 
 /** Compara lo que pey cobró en el QR de la máquina desde `desde` con lo que Sin Morralla registró. */
-export async function cuadreDeMaquina(env: Env, m: FilaMaquina & { qr_id: string }, desde: Date): Promise<CuadreMaquina> {
+export async function cuadreDeMaquina(
+  env: Env,
+  m: FilaMaquina & { qr_id: string },
+  desde: Date,
+  limites: LimitesLectura = LIMITES_PORTAL,
+): Promise<CuadreMaquina> {
+  const inicio = inicioEnSegundos(desde);
   const [pey, registrados] = await Promise.all([
-    cobrosDelQr(env, m.qr_id, Math.floor(desde.getTime() / 1000)),
-    pagosRegistrados(env.DB, m.qr_id, desde.toISOString()),
+    cobrosDelQr(env, m.qr_id, inicio.seg, limites.paginasMaximas),
+    pagosRegistrados(env.DB, m.qr_id, inicio.iso),
   ]);
   return { maquinaId: m.id, nombre: m.nombre, completo: pey.completo, ...cuadrar(registrados, pey.transacciones) };
 }
@@ -167,37 +174,61 @@ export interface ResultadoRecuperacion {
   recuperados: number;
   /** De esos, cuántos quedaron por atender por llegar tarde. */
   porAtender: number;
-  /** Máquinas que no se pudieron revisar (pey falló) o que no se recuperaron por precaución. */
+  /** Máquinas que no se pudieron revisar (pey falló). */
   errores: number;
+  /** Máquinas donde no se recuperó nada por precaución (identificadores de pey no comparables). */
   omitidas: number;
+  /** Máquinas que se quedaron sin revisar en esta corrida (pey pidió bajar el ritmo o se acabó el tiempo). */
+  pendientes: number;
 }
 
 export type AlRecuperar = (r: PagoProcesado & { servido: boolean }) => Promise<void>;
 
 /** Recupera los pagos que pey cobró desde `desde` y Sin Morralla no registró. Seguro de repetir: nunca duplica. */
-export async function recuperarFaltantes(env: Env, desde: Date, ahora: Date, alRecuperar?: AlRecuperar): Promise<ResultadoRecuperacion> {
-  const resultado: ResultadoRecuperacion = { revisadas: 0, recuperados: 0, porAtender: 0, errores: 0, omitidas: 0 };
+export async function recuperarFaltantes(
+  env: Env,
+  desde: Date,
+  ahora: Date,
+  alRecuperar?: AlRecuperar,
+  limites: LimitesLectura = LIMITES_CRON,
+): Promise<ResultadoRecuperacion> {
+  const resultado: ResultadoRecuperacion = { revisadas: 0, recuperados: 0, porAtender: 0, errores: 0, omitidas: 0, pendientes: 0 };
   if (!conciliacionDisponible(env)) return resultado;
 
-  for (const m of await maquinasConQr(env.DB)) {
+  const maquinas = await maquinasConQr(env.DB);
+  const arranque = Date.now();
+  for (const [i, m] of maquinas.entries()) {
+    if (Date.now() - arranque > limites.presupuestoMs) {
+      resultado.pendientes = maquinas.length - i;
+      break;
+    }
     let cuadre: CuadreMaquina;
     try {
-      cuadre = await cuadreDeMaquina(env, m, desde);
+      cuadre = await cuadreDeMaquina(env, m, desde, limites);
     } catch (error) {
+      if (error instanceof LimiteDePey) {
+        resultado.pendientes = maquinas.length - i;
+        log("conciliacion_limite_pey", { maquina: m.id });
+        break;
+      }
       resultado.errores++;
       log("conciliacion_fallida", { maquina: m.id, mensaje: error instanceof Error ? error.message : String(error) });
       continue;
     }
     resultado.revisadas++;
     if (!cuadre.confiable) {
-      // pey identifica el mismo pago con otro id: recuperar por id podría registrar dos veces el mismo pago.
-      resultado.omitidas++;
-      log("conciliacion_sin_recuperar", { maquina: m.id, motivo: "misma clave de rastreo con otro identificador", ejemplos: cuadre.mismaClaveOtroId.slice(0, 3) });
+      // pey identifica los pagos con otro id: recuperar por id podría registrar dos veces el mismo pago.
+      if (cuadre.faltanEnSinMorralla.length > 0) {
+        resultado.omitidas++;
+        log("conciliacion_sin_recuperar", { maquina: m.id, motivo: "identificadores de pey no comparables", ejemplos: cuadre.mismaClaveOtroId.slice(0, 3) });
+      }
       continue;
     }
 
     for (const t of cuadre.faltanEnSinMorralla) {
-      if (!listoParaRecuperar(t.fechaPagoSeg, ahora)) continue; // el aviso normal todavía puede llegar
+      const motivo = motivoNoRecuperable(t, cuadre.confiable, ahora);
+      if (motivo === "sin-clave") log("cobro_sin_clave_no_recuperado", { maquina: m.id, transactionId: t.transactionId });
+      if (motivo) continue;
       const pago = normalizarPago(`recuperado:${t.transactionId}`, t.aviso, ahora);
       if (!pago) continue;
       const { destino, credito } = await ubicarPago(env.DB, pago);

@@ -87,8 +87,15 @@ export async function registrarPago(
   const sentencias = [
     db
       .prepare(
+        // Un pago se registra una sola vez: por su transactionId y, además, por su clave de rastreo SPEI en el mismo QR
+        // y con el mismo monto. Así, si un pago se recuperó de pey con un identificador y su aviso llega tarde con
+        // otro, el aviso cuenta como repetido y la máquina no sirve dos veces (src/worker/conciliar.ts).
         `INSERT INTO pagos (transaction_id, webhook_id, tipo, maquina_id, codi_qr_id, monto_centavos, concepto, clave_rastreo, fecha_pago, recibido_en, recuperado)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (transaction_id) DO NOTHING`,
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+         WHERE NOT EXISTS (
+           SELECT 1 FROM pagos WHERE clave_rastreo = ? AND codi_qr_id IS ? AND monto_centavos = ? AND transaction_id <> ?
+         )
+         ON CONFLICT (transaction_id) DO NOTHING`,
       )
       .bind(
         pago.transactionId,
@@ -102,6 +109,11 @@ export async function registrarPago(
         pago.fechaPago,
         ahora,
         opciones.recuperado ? 1 : 0,
+        // Sin clave de rastreo (NULL) la comparación nunca coincide y solo cuenta el transactionId.
+        pago.claveRastreo,
+        pago.codiQrId,
+        pago.montoCentavos,
+        pago.transactionId,
       ),
   ];
 

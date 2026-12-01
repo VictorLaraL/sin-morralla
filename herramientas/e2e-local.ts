@@ -136,7 +136,10 @@ test("si el primer aviso de un pago no tenía máquina, otro aviso del mismo pag
 });
 
 test("si falta el QR, el pago se ubica por la máquina guardada en la metadata", async () => {
-  const aviso = { ...avisoDePago({ montoCentavos: 1300, codiQrId: "QR-ANTERIOR" }), metadata: { trackingKey: "SIM", externalMetadata: { maquina: "agua-01" } } };
+  // Clave de rastreo única, como la de un pago real: la base local guarda los pagos de corridas anteriores y un pago
+  // con la misma clave, QR y monto cuenta como repetido (src/worker/db.ts).
+  const clave = "SIM" + randomBytes(6).toString("hex").toUpperCase();
+  const aviso = { ...avisoDePago({ montoCentavos: 1300, codiQrId: "QR-ANTERIOR" }), metadata: { trackingKey: clave, externalMetadata: { maquina: "agua-01" } } };
   await enviarAviso(`${BASE}/webhooks/pey`, SECRETO, aviso);
   const linea = await (await fetch(`${BASE}/device/poll?espera=0`, { headers: dispositivo })).text();
   const m = /^CREDITO (c_[0-9a-f]{12}) 13 /.exec(linea);
@@ -529,14 +532,17 @@ test("una página inválida en el resumen se toma como la primera", async () => 
 
 // ---------- Conciliación con pey ----------
 
+// QR propio para estas pruebas: así el cuadre solo ve sus pagos y no los avisos sueltos de las pruebas anteriores.
+const QR_CUADRE = "QR-CUADRE-" + randomBytes(3).toString("hex");
+
 /** Apunta un cobro en el libro simulado de pey sin mandar su aviso: un aviso que se perdió. */
-function cobroSinAviso(o: { montoCentavos?: number; haceSeg: number; claveRastreo?: string }) {
+function cobroSinAviso(o: { montoCentavos?: number; haceSeg: number; claveRastreo?: string | null }) {
   const transactionId = "SIMTX-PERDIDO-" + randomBytes(4).toString("hex");
-  const clave = o.claveRastreo ?? "SIMRK" + randomBytes(4).toString("hex");
+  const clave = o.claveRastreo === undefined ? "SIMRK" + randomBytes(4).toString("hex") : o.claveRastreo;
   const fecha = Math.floor(Date.now() / 1000) - o.haceSeg;
   sql(
     `INSERT INTO pey_simulado (transaction_id, codi_qr_id, monto_centavos, concepto, clave_rastreo, fecha_seg, maquina_id) ` +
-      `VALUES ('${transactionId}', '${QR}', ${o.montoCentavos ?? 1300}, 'Garrafón', '${clave}', ${fecha}, 'agua-01')`,
+      `VALUES ('${transactionId}', '${QR_CUADRE}', ${o.montoCentavos ?? 1300}, 'Garrafón', ${clave === null ? "NULL" : `'${clave}'`}, ${fecha}, 'agua-01')`,
   );
   return { transactionId, clave };
 }
@@ -544,7 +550,7 @@ function cobroSinAviso(o: { montoCentavos?: number; haceSeg: number; claveRastre
 type CuadreMaquinaE2e = {
   maquinaId: string;
   confiable: boolean;
-  faltanEnSinMorralla: Array<{ transactionId: string; claveRastreo: string | null; esperandoAviso: boolean }>;
+  faltanEnSinMorralla: Array<{ transactionId: string; claveRastreo: string | null; noRecuperable: string | null }>;
   faltanEnPey: Array<{ transactionId: string; claveRastreo: string | null }>;
   mismaClaveOtroId: Array<{ peyId: string; registradoId: string }>;
 };
@@ -567,15 +573,15 @@ async function recogerPendiente() {
 
 test("un pago cuyo aviso no llegó se recupera de pey y la máquina lo sirve si es reciente", async () => {
   sql(
-    `UPDATE maquinas SET token_hash='${sha256(TOKEN)}', precio_centavos=1300, requiere_boton=0 WHERE id='agua-01'; ` +
+    `UPDATE maquinas SET token_hash='${sha256(TOKEN)}', qr_id='${QR_CUADRE}', precio_centavos=1300, requiere_boton=0 WHERE id='agua-01'; ` +
       `DELETE FROM creditos WHERE maquina_id='agua-01' AND estado='pendiente'`,
   );
   const { transactionId } = cobroSinAviso({ haceSeg: 60 });
 
   const antes = await cuadreDe("agua-01");
   assert.deepEqual(
-    antes.faltanEnSinMorralla.filter((t) => t.transactionId === transactionId).map((t) => t.esperandoAviso),
-    [false],
+    antes.faltanEnSinMorralla.filter((t) => t.transactionId === transactionId).map((t) => t.noRecuperable),
+    [null],
     "el cuadre lo muestra como faltante",
   );
 
@@ -591,7 +597,7 @@ test("un pago cuyo aviso no llegó se recupera de pey y la máquina lo sirve si 
   await fetch(`${BASE}/device/ack?id=${m[1]}`, { method: "POST", headers: dispositivo });
 
   // Si el aviso llega después, no se registra ni se sirve otra vez.
-  const tarde = await enviarAviso(`${BASE}/webhooks/pey`, SECRETO, avisoDePago({ montoCentavos: 1300, codiQrId: QR, transactionId }));
+  const tarde = await enviarAviso(`${BASE}/webhooks/pey`, SECRETO, avisoDePago({ montoCentavos: 1300, codiQrId: QR_CUADRE, transactionId }));
   assert.deepEqual(await tarde.json(), { ok: true, duplicado: true });
   assert.equal((await fetch(`${BASE}/device/poll?espera=0`, { headers: dispositivo })).status, 204);
 
@@ -614,9 +620,9 @@ test("un pago dentro del tiempo de gracia no se recupera: su aviso todavía pued
   await recuperar();
   assert.equal(consulta(`SELECT 1 AS hay FROM pagos WHERE transaction_id='${transactionId}'`).length, 0);
   const c = await cuadreDe("agua-01");
-  assert.deepEqual(c.faltanEnSinMorralla.filter((t) => t.transactionId === transactionId).map((t) => t.esperandoAviso), [true]);
+  assert.deepEqual(c.faltanEnSinMorralla.filter((t) => t.transactionId === transactionId).map((t) => t.noRecuperable), ["esperando-aviso"]);
 
-  const aviso = await enviarAviso(`${BASE}/webhooks/pey`, SECRETO, avisoDePago({ montoCentavos: 1300, codiQrId: QR, transactionId }));
+  const aviso = await enviarAviso(`${BASE}/webhooks/pey`, SECRETO, avisoDePago({ montoCentavos: 1300, codiQrId: QR_CUADRE, transactionId }));
   assert.deepEqual(await aviso.json(), { ok: true, duplicado: false });
   const [pago] = consulta(`SELECT recuperado FROM pagos WHERE transaction_id='${transactionId}'`);
   assert.equal(pago?.recuperado, 0);
@@ -636,7 +642,7 @@ test("el cron de cada minuto recupera los pagos cuyo aviso no llegó", async () 
 
 test("si pey da otro identificador para un pago con la misma clave de rastreo, no se recupera nada y el cuadre lo señala", async () => {
   const clave = "SIMRK-MISMA-" + randomBytes(3).toString("hex");
-  const aviso = avisoDePago({ montoCentavos: 1300, codiQrId: QR });
+  const aviso = avisoDePago({ montoCentavos: 1300, codiQrId: QR_CUADRE });
   aviso.metadata.trackingKey = clave;
   await enviarAviso(`${BASE}/webhooks/pey`, SECRETO, aviso);
   const otroId = cobroSinAviso({ haceSeg: 60, claveRastreo: clave });
@@ -651,6 +657,36 @@ test("si pey da otro identificador para un pago con la misma clave de rastreo, n
   } finally {
     sql(`DELETE FROM pey_simulado WHERE transaction_id IN ('${otroId.transactionId}', '${perdido.transactionId}')`);
     await recogerPendiente();
+  }
+});
+
+test("si el aviso llega tarde con otro identificador pero la misma clave de rastreo, no se sirve dos veces", async () => {
+  const { transactionId, clave } = cobroSinAviso({ haceSeg: 60 });
+  await recuperar();
+  const poll = await fetch(`${BASE}/device/poll?espera=0`, { headers: dispositivo });
+  const m = /^CREDITO (c_[0-9a-f]{12}) 13 /.exec(await poll.text());
+  assert.ok(m, "el pago recuperado se sirve");
+  await fetch(`${BASE}/device/ack?id=${m[1]}`, { method: "POST", headers: dispositivo });
+
+  const aviso = avisoDePago({ montoCentavos: 1300, codiQrId: QR_CUADRE, transactionId: "ID-DEL-AVISO-" + randomBytes(3).toString("hex") });
+  aviso.metadata.trackingKey = String(clave);
+  const r = await enviarAviso(`${BASE}/webhooks/pey`, SECRETO, aviso);
+  assert.deepEqual(await r.json(), { ok: true, duplicado: true });
+  assert.equal(consulta(`SELECT 1 AS hay FROM pagos WHERE transaction_id='${aviso.transactionId}'`).length, 0);
+  assert.equal((await fetch(`${BASE}/device/poll?espera=0`, { headers: dispositivo })).status, 204, "la máquina no recibe otro crédito");
+  assert.ok(consulta(`SELECT 1 AS hay FROM pagos WHERE transaction_id='${transactionId}'`).length === 1);
+});
+
+test("un cobro de pey sin clave de rastreo se muestra en el cuadre, pero no se recupera solo", async () => {
+  const { transactionId } = cobroSinAviso({ haceSeg: 60, claveRastreo: null });
+  try {
+    const r = await recuperar();
+    assert.equal(r.ok, true);
+    assert.equal(consulta(`SELECT 1 AS hay FROM pagos WHERE transaction_id='${transactionId}'`).length, 0);
+    const c = await cuadreDe("agua-01");
+    assert.deepEqual(c.faltanEnSinMorralla.filter((t) => t.transactionId === transactionId).map((t) => t.noRecuperable), ["sin-clave"]);
+  } finally {
+    sql(`DELETE FROM pey_simulado WHERE transaction_id='${transactionId}'`);
   }
 });
 

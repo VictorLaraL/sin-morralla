@@ -81,8 +81,9 @@ export interface Cuadre {
   /** El mismo pago (misma clave de rastreo) con otro identificador. Señal de que los identificadores no coinciden. */
   mismaClaveOtroId: Array<{ peyId: string; registradoId: string }>;
   /**
-   * false si hay pagos con la misma clave de rastreo y distinto identificador: entonces el identificador no sirve para
-   * saber qué falta y no se recupera nada de forma automática, para no registrar dos veces el mismo pago.
+   * false si el identificador no sirve para saber qué falta: hay pagos con la misma clave de rastreo y distinto
+   * identificador, o los dos lados tienen pagos y ninguno coincide. Entonces no se recupera nada de forma automática,
+   * para no registrar dos veces el mismo pago.
    */
   confiable: boolean;
 }
@@ -97,10 +98,12 @@ export function cuadrar(registrados: PagoRegistrado[], pey: TransaccionPey[]): C
   const montosDistintos: Cuadre["montosDistintos"] = [];
   const mismaClaveOtroId: Cuadre["mismaClaveOtroId"] = [];
   const vistos = new Set<string>();
+  let coincidenPorId = 0;
 
   for (const t of pey) {
     const registrado = porId.get(t.transactionId);
     if (registrado) {
+      coincidenPorId++;
       vistos.add(registrado.transactionId);
       if (registrado.montoCentavos !== t.montoCentavos) {
         montosDistintos.push({ transactionId: t.transactionId, sinMorrallaCentavos: registrado.montoCentavos, peyCentavos: t.montoCentavos });
@@ -116,6 +119,9 @@ export function cuadrar(registrados: PagoRegistrado[], pey: TransaccionPey[]): C
     faltanEnSinMorralla.push(t);
   }
   const faltanEnPey = registrados.filter((p) => !vistos.has(p.transactionId));
+  // Si pey y Sin Morralla tienen pagos y ningún identificador coincide, lo más probable es que la lista de pey use otro
+  // identificador que el aviso (y sin clave de rastreo no se puede comprobar): recuperar duplicaría pagos.
+  const sinCoincidencias = registrados.length > 0 && pey.length > 0 && coincidenPorId === 0;
 
   return {
     cuadra: faltanEnSinMorralla.length === 0 && faltanEnPey.length === 0 && montosDistintos.length === 0 && mismaClaveOtroId.length === 0,
@@ -125,7 +131,7 @@ export function cuadrar(registrados: PagoRegistrado[], pey: TransaccionPey[]): C
     faltanEnPey,
     montosDistintos,
     mismaClaveOtroId,
-    confiable: mismaClaveOtroId.length === 0,
+    confiable: mismaClaveOtroId.length === 0 && !sinCoincidencias,
   };
 }
 
@@ -138,6 +144,69 @@ export const VENTANA_SERVICIO_MS = 3 * 60_000;
 /** true si ya pasó el tiempo de gracia del aviso y conviene recuperar el pago. */
 export function listoParaRecuperar(fechaPagoSeg: number, ahora: Date): boolean {
   return ahora.getTime() - fechaPagoSeg * 1000 >= GRACIA_AVISO_MS;
+}
+
+export type MotivoNoRecuperable = "esperando-aviso" | "sin-clave" | "no-confiable";
+
+/**
+ * Por qué un pago que falta no se recupera solo, o null si sí se recupera.
+ * - esperando-aviso: todavía no pasa el tiempo de gracia; el aviso normal puede llegar.
+ * - sin-clave: sin clave de rastreo no hay forma de reconocer el aviso si llega después con otro identificador.
+ * - no-confiable: en esta máquina los identificadores de pey no se pueden comparar con los registrados.
+ */
+export function motivoNoRecuperable(t: TransaccionPey, confiable: boolean, ahora: Date): MotivoNoRecuperable | null {
+  if (!listoParaRecuperar(t.fechaPagoSeg, ahora)) return "esperando-aviso";
+  if (!t.claveRastreo) return "sin-clave";
+  if (!confiable) return "no-confiable";
+  return null;
+}
+
+/** Inicio de un periodo redondeado al segundo: pey filtra en segundos y la base en ISO, así ambos ven lo mismo. */
+export function inicioEnSegundos(desde: Date): { seg: number; iso: string } {
+  const seg = Math.floor(desde.getTime() / 1000);
+  return { seg, iso: new Date(seg * 1000).toISOString() };
+}
+
+/** Lo que regresa una página de GET /transaction/codi/qr/{id}: `items` y `nextToken` (o null si no hay más). */
+export type PedirPagina = (nextToken: string | null) => Promise<unknown>;
+
+export interface CobrosLeidos {
+  transacciones: TransaccionPey[];
+  /** false si se dejó de leer (tope de páginas) antes de llegar al inicio del periodo. */
+  completo: boolean;
+  /** Cobros pagados que no se pudieron leer: no se recuperan; quedan para revisarlos a mano. */
+  irreconocibles: number;
+}
+
+/**
+ * Lee los cobros pagados de un QR desde `desdeSeg`, página por página. pey los da del más reciente al más antiguo,
+ * así que al pasar la fecha de inicio ya no hace falta pedir más. Una página con otra forma es un error.
+ */
+export async function leerCobros(pedirPagina: PedirPagina, qrId: string, desdeSeg: number, paginasMaximas: number): Promise<CobrosLeidos> {
+  const leidos: CobrosLeidos = { transacciones: [], completo: false, irreconocibles: 0 };
+  let siguiente: string | null = null;
+  for (let pagina = 0; pagina < paginasMaximas; pagina++) {
+    const cuerpo = await pedirPagina(siguiente);
+    if (!esObjeto(cuerpo) || !Array.isArray(cuerpo.items)) throw new Error("pey regresó una lista de cobros con otra forma");
+
+    let llegoAlInicio = false;
+    for (const item of cuerpo.items as unknown[]) {
+      const fecha = esObjeto(item) ? Number(item.datePaid ?? item.dateCreated) : NaN;
+      if (Number.isFinite(fecha) && fecha < desdeSeg) {
+        llegoAlInicio = true;
+        continue;
+      }
+      const t = transaccionDeQr(item, qrId);
+      if (t) leidos.transacciones.push(t);
+      else if (esObjeto(item) && item.status === "PAID") leidos.irreconocibles++;
+    }
+    siguiente = typeof cuerpo.nextToken === "string" && cuerpo.nextToken ? cuerpo.nextToken : null;
+    if (llegoAlInicio || !siguiente) {
+      leidos.completo = true;
+      return leidos;
+    }
+  }
+  return leidos;
 }
 
 /**

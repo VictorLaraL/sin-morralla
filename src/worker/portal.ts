@@ -27,8 +27,16 @@ import {
   validarConfigMaquina,
   validarPulsosPrueba,
 } from "../core/validaciones.ts";
-import { listoParaRecuperar } from "../core/conciliacion.ts";
-import { conciliacionDisponible, cuadreDeMaquina, maquinasConQr, recuperarFaltantes, type AlRecuperar } from "./conciliar.ts";
+import { motivoNoRecuperable } from "../core/conciliacion.ts";
+import {
+  conciliacionDisponible,
+  cuadreDeMaquina,
+  LIMITES_PORTAL,
+  maquinasConQr,
+  recuperarFaltantes,
+  REVISION_AUTOMATICA_MIN,
+  type AlRecuperar,
+} from "./conciliar.ts";
 import { crearCreditoPrueba, maquina, type FilaMaquina } from "./db.ts";
 import { json, log, tokenBearer } from "./http.ts";
 import { crearQrFijo } from "./pey.ts";
@@ -141,12 +149,13 @@ async function resumen(db: D1Database, paginaPagos: number, paginaAtender: numbe
 async function cuadreDelDia(env: Env, jurado: boolean) {
   const desde = new Date(inicioDelDiaCdmx());
   const ahora = new Date();
-  if (!conciliacionDisponible(env)) return { disponible: false, cuadra: false, desde: desde.toISOString(), revisadoEn: ahora.toISOString(), maquinas: [] };
+  const base = { desde: desde.toISOString(), revisadoEn: ahora.toISOString(), revisionAutomaticaMin: REVISION_AUTOMATICA_MIN };
+  if (!conciliacionDisponible(env)) return { disponible: false, cuadra: false, ...base, maquinas: [] };
   const clave = (c: string | null) => (jurado ? enmascararRastreo(c) : c);
   const maquinas = await Promise.all(
     (await maquinasConQr(env.DB)).map(async (m) => {
       try {
-        const c = await cuadreDeMaquina(env, m, desde);
+        const c = await cuadreDeMaquina(env, m, desde, LIMITES_PORTAL);
         return {
           maquinaId: c.maquinaId,
           nombre: c.nombre,
@@ -160,8 +169,9 @@ async function cuadreDelDia(env: Env, jurado: boolean) {
             montoCentavos: t.montoCentavos,
             fechaPago: new Date(t.fechaPagoSeg * 1000).toISOString(),
             claveRastreo: clave(t.claveRastreo),
-            // Antes del tiempo de gracia todavía puede llegar su aviso: no se recupera ni se marca como problema.
-            esperandoAviso: !listoParaRecuperar(t.fechaPagoSeg, ahora),
+            // null = se recupera; si no, por qué no (esperando-aviso, sin-clave o no-confiable). La recuperación
+            // automática usa exactamente la misma regla (src/worker/conciliar.ts).
+            noRecuperable: motivoNoRecuperable(t, c.confiable, ahora),
           })),
           faltanEnPey: c.faltanEnPey.map((p) => ({ ...p, claveRastreo: clave(p.claveRastreo) })),
           montosDistintos: c.montosDistintos,
@@ -176,8 +186,7 @@ async function cuadreDelDia(env: Env, jurado: boolean) {
   return {
     disponible: true,
     cuadra: maquinas.every((m) => "cuadra" in m && m.cuadra),
-    desde: desde.toISOString(),
-    revisadoEn: ahora.toISOString(),
+    ...base,
     maquinas,
   };
 }
@@ -218,8 +227,8 @@ export async function manejarPortal(
   if (metodo === "GET" && url.pathname === "/api/portal/cuadre") return json(await cuadreDelDia(env, rol === "jurado"));
   if (metodo === "POST" && url.pathname === "/api/portal/cuadre/recuperar") {
     if (!conciliacionDisponible(env)) return json({ error: "Falta configurar PEY_API_KEY" }, 503);
-    const r = await recuperarFaltantes(env, new Date(inicioDelDiaCdmx()), new Date(), alRecuperar);
-    if (r.recuperados > 0 || r.errores > 0 || r.omitidas > 0) log("conciliacion_manual", { ...r });
+    const r = await recuperarFaltantes(env, new Date(inicioDelDiaCdmx()), new Date(), alRecuperar, LIMITES_PORTAL);
+    if (r.recuperados > 0 || r.errores > 0 || r.omitidas > 0 || r.pendientes > 0) log("conciliacion_manual", { ...r });
     return json({ ok: true, ...r });
   }
   if (metodo === "GET" && url.pathname === "/api/portal/contactos") {

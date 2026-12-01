@@ -4,7 +4,10 @@ import {
   cuadrar,
   decisionRecuperado,
   GRACIA_AVISO_MS,
+  inicioEnSegundos,
+  leerCobros,
   listoParaRecuperar,
+  motivoNoRecuperable,
   transaccionDeQr,
   VENTANA_SERVICIO_MS,
   type PagoRegistrado,
@@ -104,6 +107,15 @@ test("el mismo pago con otro identificador (misma clave de rastreo) no se da por
   assert.equal(c.cuadra, false);
 });
 
+test("si los dos lados tienen pagos y ningún identificador coincide, no se recupera nada en automático", () => {
+  const c = cuadrar([reg("ID-DEL-AVISO", 1300)], [tx("ID-DE-LA-LISTA", 1300)]);
+  assert.deepEqual(c.faltanEnSinMorralla.map((t) => t.transactionId), ["ID-DE-LA-LISTA"]);
+  assert.equal(c.confiable, false, "sin clave de rastreo no se puede saber si es el mismo pago");
+
+  assert.equal(cuadrar([], [tx("PERDIDO", 1300)]).confiable, true, "sin pagos registrados, el faltante sí se recupera");
+  assert.equal(cuadrar([reg("A", 1300)], [tx("A", 1300), tx("PERDIDO", 1300)]).confiable, true, "con al menos una coincidencia, sí");
+});
+
 test("sin pagos en ningún lado, cuadra", () => {
   assert.equal(cuadrar([], []).cuadra, true);
 });
@@ -126,4 +138,70 @@ test("un pago recuperado se sirve si es reciente; si no, queda por atender con s
   const tarde = decisionRecuperado(hace(10 * 60_000), ahora);
   assert.equal(tarde.servir, false);
   assert.match(tarde.servir ? "" : tarde.nota, /^Recuperado de pey 10 min después del pago .*Requiere devolución si el cliente la pide$/);
+});
+
+test("solo se recupera solo un pago con clave de rastreo, fuera del tiempo de gracia y en una máquina confiable", () => {
+  const ahora = new Date("2026-12-01T18:00:00Z");
+  const hace = (seg: number, clave: string | null = "4443841739"): TransaccionPey => ({
+    ...tx("T", 1300, clave),
+    fechaPagoSeg: ahora.getTime() / 1000 - seg,
+  });
+  assert.equal(motivoNoRecuperable(hace(60), true, ahora), null);
+  assert.equal(motivoNoRecuperable(hace(5), true, ahora), "esperando-aviso");
+  assert.equal(motivoNoRecuperable(hace(60, null), true, ahora), "sin-clave", "sin clave no se reconocería un aviso tardío");
+  assert.equal(motivoNoRecuperable(hace(60), false, ahora), "no-confiable");
+});
+
+test("el inicio del periodo se redondea al segundo para pey y para la base", () => {
+  assert.deepEqual(inicioEnSegundos(new Date("2026-12-01T18:00:00.999Z")), { seg: 1796148000, iso: "2026-12-01T18:00:00.000Z" });
+});
+
+// ---------- Lectura paginada de pey (con páginas falsas) ----------
+
+const DESDE = 1795480000;
+const cobro = (id: string, seg: number, extra: Record<string, unknown> = {}) => ({ ...itemPey, id, datePaid: seg, dateCreated: seg, ...extra });
+
+function paginas(...lista: Array<{ items: unknown[]; nextToken: string | null }>) {
+  const pedidas: Array<string | null> = [];
+  const pedir = async (token: string | null) => {
+    pedidas.push(token);
+    return lista[pedidas.length - 1];
+  };
+  return { pedir, pedidas };
+}
+
+test("lee varias páginas con nextToken hasta que se acaban", async () => {
+  const p = paginas({ items: [cobro("C", DESDE + 30), cobro("B", DESDE + 20)], nextToken: "t2" }, { items: [cobro("A", DESDE + 10)], nextToken: null });
+  const r = await leerCobros(p.pedir, "qr", DESDE, 10);
+  assert.deepEqual(r.transacciones.map((t) => t.transactionId), ["C", "B", "A"]);
+  assert.deepEqual(p.pedidas, [null, "t2"]);
+  assert.deepEqual([r.completo, r.irreconocibles], [true, 0]);
+});
+
+test("deja de pedir páginas al pasar el inicio del periodo", async () => {
+  const p = paginas({ items: [cobro("B", DESDE + 5), cobro("VIEJO", DESDE - 1)], nextToken: "t2" }, { items: [cobro("MAS-VIEJO", DESDE - 100)], nextToken: null });
+  const r = await leerCobros(p.pedir, "qr", DESDE, 10);
+  assert.deepEqual(r.transacciones.map((t) => t.transactionId), ["B"]);
+  assert.deepEqual(p.pedidas, [null], "no pide la segunda página");
+  assert.equal(r.completo, true);
+});
+
+test("con el tope de páginas, avisa que la lectura quedó incompleta", async () => {
+  const p = paginas({ items: [cobro("B", DESDE + 5)], nextToken: "t2" }, { items: [cobro("A", DESDE + 4)], nextToken: "t3" });
+  const r = await leerCobros(p.pedir, "qr", DESDE, 2);
+  assert.deepEqual(r.transacciones.map((t) => t.transactionId), ["B", "A"]);
+  assert.equal(r.completo, false);
+});
+
+test("cuenta los cobros pagados que no se pueden leer y no los recupera", async () => {
+  const p = paginas({ items: [cobro("", DESDE + 5), cobro("P", DESDE + 4, { status: "PENDING" }), cobro("OK", DESDE + 3)], nextToken: null });
+  const r = await leerCobros(p.pedir, "qr", DESDE, 10);
+  assert.deepEqual(r.transacciones.map((t) => t.transactionId), ["OK"]);
+  assert.equal(r.irreconocibles, 1, "el pendiente no cuenta; el pagado sin id sí");
+});
+
+test("una página con otra forma es un error, no una lista vacía", async () => {
+  for (const cuerpo of [{ data: [] }, "texto", null, { items: "no" }]) {
+    await assert.rejects(leerCobros(async () => cuerpo, "qr", DESDE, 10), /otra forma/);
+  }
 });
