@@ -357,7 +357,7 @@ body:has(#bloque-contactos[hidden]) .secciones .solo-dueno {
 }
 
 .cuadre[data-tono="falta"] {
-  --tono: #dc2626;
+  --tono: var(--rojo);
 }
 
 .cuadre[data-tono="espera"] {

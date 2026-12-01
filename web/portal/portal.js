@@ -2,6 +2,7 @@
 // Todo dato del servidor se pinta como texto (nunca como HTML): los contactos vienen de un formulario público.
 
 import { descargarPng, svgQr } from "/qr.js";
+import { pagosTexto, resumenCuadre } from "/portal/cuadre.js";
 
 const $ = (id) => document.getElementById(id);
 const pesos = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
@@ -90,8 +91,7 @@ function salir(mensaje) {
   paginas.atender = 1;
   tokensRecientes.clear();
   $("modo-jurado").hidden = true;
-  cuadre = null;
-  clearTimeout(cuadreEnCola);
+  olvidarCuadre();
   for (const id of ["cifras", "cuadre", "por-atender", "maquinas", "pagos", "contactos"]) $(id).replaceChildren();
   $("cuadre").hidden = true;
   $("panel").hidden = true;
@@ -579,23 +579,29 @@ $("ver-contactos").addEventListener("click", async () => {
 
 // ---------- Cuadre con pey ----------
 // Se pide al abrir el panel, con el botón y poco después de cada pago en vivo (no en cada refresco: consulta a pey).
+// Qué tono y qué título lleva lo decide resumenCuadre (web/portal/cuadre.js), que tiene sus propias pruebas.
 
 let cuadre = null;
 let cuadreEnCola = null;
+// Cada petición lleva un número: una respuesta vieja (o una que llega después de "Salir") ya no se pinta.
+let cuadreTurno = 0;
 const horaCorta = new Intl.DateTimeFormat("es-MX", { timeStyle: "short", timeZone: "America/Mexico_City" });
-const pagosTexto = (n) => `${n} ${n === 1 ? "pago" : "pagos"}`;
 
 async function cargarCuadre() {
+  const turno = ++cuadreTurno;
   const caja = $("cuadre");
   caja.setAttribute("aria-busy", "true");
+  let respuesta;
   try {
-    cuadre = await api("/api/portal/cuadre");
+    respuesta = await api("/api/portal/cuadre");
   } catch (error) {
     if (error instanceof ClaveIncorrecta) return;
-    cuadre = { disponible: true, error: error.message, maquinas: [] };
+    respuesta = { error: error.message };
   } finally {
-    caja.removeAttribute("aria-busy");
+    if (turno === cuadreTurno) caja.removeAttribute("aria-busy");
   }
+  if (turno !== cuadreTurno || !clave) return;
+  cuadre = resumenCuadre(respuesta);
   pintarCuadre();
 }
 
@@ -604,130 +610,112 @@ function cuadrePronto(espera = 2500) {
   cuadreEnCola = setTimeout(() => cargarCuadre().catch(() => {}), espera);
 }
 
+function olvidarCuadre() {
+  cuadreTurno++;
+  cuadre = null;
+  clearTimeout(cuadreEnCola);
+}
+
+const MOTIVO_NO_SOLO = {
+  "sin-clave": "no se recupera solo: pey no dio su clave de rastreo",
+  "no-confiable": "no se recupera solo: pey lo identifica distinto que los avisos",
+};
+
+/** Un renglón del detalle: monto, qué pasó y la clave de rastreo (recortada para el jurado). */
+function renglonCuadre(montoCentavos, texto, claveRastreo) {
+  return h(
+    "li",
+    {},
+    h("span", { class: "cantidad" }, deCentavos(montoCentavos)),
+    h("span", {}, texto),
+    claveRastreo ? h("code", { class: "clave" }, claveRastreo) : null,
+  );
+}
+
+async function recuperarDePey(e) {
+  const boton = e.currentTarget; // currentTarget vale null después del primer await
+  boton.disabled = true;
+  let r;
+  try {
+    r = await api("/api/portal/cuadre/recuperar", { metodo: "POST" });
+  } catch (error) {
+    avisar(error.message, "error");
+    boton.disabled = false;
+    return;
+  }
+  avisar(r.recuperados > 0 ? `Se registraron ${pagosTexto(r.recuperados)} recuperados de pey.` : "No había pagos por recuperar.", "ok");
+  // La recuperación ya ocurrió: si falla el refresco no se ofrece repetirla; el botón vuelve con el siguiente cuadre.
+  await cargar().catch(() => {});
+  await cargarCuadre().catch(() => {});
+}
+
 function pintarCuadre() {
   const caja = $("cuadre");
-  if (!cuadre || cuadre.disponible === false) {
+  const v = cuadre;
+  if (!v) {
     caja.hidden = true;
     return;
   }
-  const maquinas = cuadre.maquinas ?? [];
-  const leidas = maquinas.filter((m) => !m.error);
-  const faltan = leidas.flatMap((m) => m.faltanEnSinMorralla.filter((t) => !t.esperandoAviso).map((t) => ({ ...t, maquina: m.nombre })));
-  const esperando = leidas.flatMap((m) => m.faltanEnSinMorralla.filter((t) => t.esperandoAviso));
-  const soloAqui = leidas.flatMap((m) => m.faltanEnPey.map((p) => ({ ...p, maquina: m.nombre })));
-  const distintos = leidas.reduce((n, m) => n + m.montosDistintos.length + m.mismaClaveOtroId.length, 0);
-  const recuperables = leidas.filter((m) => m.confiable).reduce((n, m) => n + m.faltanEnSinMorralla.filter((t) => !t.esperandoAviso).length, 0);
-  const suma = (lado) => leidas.reduce((a, m) => ({ pagos: a.pagos + m[lado].pagos, total: a.total + m[lado].totalCentavos }), { pagos: 0, total: 0 });
-  const pey = suma("pey");
-  const nuestro = suma("sinMorralla");
-
-  let tono = "ok";
-  let titulo = "Todo cuadra con pey";
-  if (cuadre.error || (maquinas.length > 0 && leidas.length === 0)) {
-    tono = "sin-pey";
-    titulo = "No se pudo consultar a pey en este momento";
-  } else if (faltan.length > 0) {
-    tono = "falta";
-    titulo = `pey cobró ${pagosTexto(faltan.length)} que Sin Morralla no tenía`;
-  } else if (soloAqui.length > 0 || distintos > 0) {
-    tono = "falta";
-    titulo = "Hay diferencias con pey por revisar";
-  } else if (esperando.length > 0) {
-    tono = "espera";
-    titulo = `${pagosTexto(esperando.length)} acaba de llegar a pey; su aviso va en camino`;
-  } else if (leidas.length < maquinas.length) {
-    tono = "sin-pey";
-    titulo = "pey no respondió para alguna máquina";
-  }
 
   const lado = (nombre, d) =>
-    h("div", { class: "cuadre-lado" }, h("dt", {}, nombre), h("dd", {}, h("span", { class: "cantidad" }, deCentavos(d.total)), h("span", {}, pagosTexto(d.pagos))));
+    h("div", { class: "cuadre-lado" }, h("dt", {}, nombre), h("dd", {}, h("span", { class: "cantidad" }, deCentavos(d.totalCentavos)), h("span", {}, pagosTexto(d.pagos))));
 
-  // Lo que falta en Sin Morralla va primero: es lo que el dueño puede recuperar. Se muestran a lo más 5 renglones.
-  const MAX_DETALLE = 5;
-  const todas = [
-    ...faltan.map((t) =>
-      h(
-        "li",
-        {},
-        h("span", { class: "cantidad" }, deCentavos(t.montoCentavos)),
-        h("span", {}, `${t.maquina} · ${fecha(t.fechaPago)} · pey lo cobró y su aviso no llegó`),
-        t.claveRastreo ? h("code", { class: "clave" }, t.claveRastreo) : null,
+  // Lo que falta en Sin Morralla va primero: es lo que el dueño puede recuperar. Se listan a lo más 5 pagos; después
+  // van, si aplican, un renglón con cuántos más hay y los avisos de diferencias.
+  const MAX_PAGOS = 5;
+  const pagos = [
+    ...v.faltan.map((t) =>
+      renglonCuadre(
+        t.montoCentavos,
+        `${t.maquina} · ${fecha(t.fechaPago)} · pey lo cobró y su aviso no llegó${MOTIVO_NO_SOLO[t.noRecuperable] ? ` · ${MOTIVO_NO_SOLO[t.noRecuperable]}` : ""}`,
+        t.claveRastreo,
       ),
     ),
-    ...soloAqui.map((p) =>
-      h(
-        "li",
-        {},
-        h("span", { class: "cantidad" }, deCentavos(p.montoCentavos)),
-        h("span", {}, `${p.maquina} · registrado aquí, pero pey no lo reporta hoy`),
-        p.claveRastreo ? h("code", { class: "clave" }, p.claveRastreo) : null,
-      ),
-    ),
+    ...v.soloAqui.map((p) => renglonCuadre(p.montoCentavos, `${p.maquina} · registrado aquí, pero pey no lo reporta hoy`, p.claveRastreo)),
   ];
   const detalle = [
-    ...todas.slice(0, MAX_DETALLE),
-    todas.length > MAX_DETALLE ? h("li", {}, `Y ${pagosTexto(todas.length - MAX_DETALLE)} más con diferencias.`) : null,
-    distintos > 0 ? h("li", {}, `${pagosTexto(distintos)} con monto o identificador distinto en pey: revísalos antes de recuperar.`) : null,
+    ...pagos.slice(0, MAX_PAGOS),
+    pagos.length > MAX_PAGOS ? h("li", {}, `Y ${pagosTexto(pagos.length - MAX_PAGOS)} más con diferencias.`) : null,
+    v.diferencias > 0 ? h("li", {}, `${pagosTexto(v.diferencias)} con monto o identificador distinto en pey: revísalos antes de recuperar.`) : null,
+    v.noSeRecuperanSolos > 0
+      ? h("li", {}, `${pagosTexto(v.noSeRecuperanSolos)} no se recuperan solos, para no registrar un pago dos veces: revísalos con pey.`)
+      : null,
   ].filter(Boolean);
 
+  // El repintado crea botones nuevos: no hace falta volver a habilitar el anterior.
   const revisar = h(
     "button",
     {
       class: "boton secundario chico",
       type: "button",
-      onclick: async (e) => {
-        const boton = e.currentTarget; // currentTarget vale null después del primer await
-        boton.disabled = true;
-        await cargarCuadre();
-        boton.disabled = false;
+      onclick: (e) => {
+        e.currentTarget.disabled = true;
+        cargarCuadre().catch(() => {});
       },
     },
     "Revisar con pey",
   );
   const recuperar =
-    soloLectura() || recuperables === 0
+    soloLectura() || v.recuperables === 0
       ? null
-      : h(
-          "button",
-          {
-            class: "boton chico",
-            type: "button",
-            onclick: async (e) => {
-              const boton = e.currentTarget;
-              boton.disabled = true;
-              try {
-                const r = await api("/api/portal/cuadre/recuperar", { metodo: "POST" });
-                avisar(r.recuperados > 0 ? `Se registraron ${pagosTexto(r.recuperados)} recuperados de pey.` : "No había pagos por recuperar.", "ok");
-                await cargar();
-                await cargarCuadre();
-              } catch (error) {
-                avisar(error.message, "error");
-                boton.disabled = false;
-              }
-            },
-          },
-          `Recuperar ${pagosTexto(recuperables)}`,
-        );
+      : h("button", { class: "boton chico", type: "button", onclick: recuperarDePey }, `Recuperar ${pagosTexto(v.recuperables)}`);
+
+  // La hora ya termina en "a.m."/"p.m.": se separa con un punto medio para no duplicar el punto.
+  const revision = `Última revisión ${horaCorta.format(new Date(v.revisadoEn ?? Date.now()))}`;
+  const automatica = v.cadencia ? ` · ${v.cadencia} se revisa pey y se recupera cualquier pago cuyo aviso no llegó.` : ".";
 
   caja.hidden = false;
-  caja.dataset.tono = tono;
+  caja.dataset.tono = v.tono;
   caja.replaceChildren(
     h(
       "div",
       { class: "cuadre-cabeza" },
       h("span", { class: "cuadre-icono", "aria-hidden": "true" }),
-      h("div", {}, h("h2", {}, "Cuadre del día con pey"), h("p", { class: "cuadre-estado" }, titulo)),
+      h("div", {}, h("h2", {}, "Cuadre del día con pey"), h("p", { class: "cuadre-estado" }, v.titulo)),
     ),
-    leidas.length > 0 ? h("dl", { class: "cuadre-lados" }, lado("Cobrado en pey", pey), lado("Registrado en Sin Morralla", nuestro)) : null,
+    v.hayDatos ? h("dl", { class: "cuadre-lados" }, lado("Cobrado en pey", v.pey), lado("Registrado en Sin Morralla", v.sinMorralla)) : null,
     detalle.length > 0 ? h("ul", { class: "cuadre-detalle" }, detalle) : null,
-    h(
-      "div",
-      { class: "cuadre-pie" },
-      // La hora ya termina en "a.m."/"p.m.": se separa con un punto medio para no duplicar el punto.
-      h("p", {}, `Última revisión ${horaCorta.format(new Date(cuadre.revisadoEn ?? Date.now()))} · cada minuto se revisa pey y se recupera cualquier pago cuyo aviso no llegó.`),
-      h("div", { class: "fila-botones" }, recuperar, revisar),
-    ),
+    h("div", { class: "cuadre-pie" }, h("p", {}, revision + automatica), h("div", { class: "fila-botones" }, recuperar, revisar)),
   );
 }
 
