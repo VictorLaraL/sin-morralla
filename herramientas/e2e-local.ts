@@ -704,6 +704,15 @@ test("la misma clave de rastreo en otro día cuenta como otro pago", async () =>
   await recogerPendiente();
 });
 
+test("una clave de rastreo en blanco no hace pasar por repetido a otro pago", async () => {
+  for (let i = 0; i < 2; i++) {
+    const aviso = avisoDePago({ montoCentavos: 1300, codiQrId: QR_CUADRE });
+    aviso.metadata.trackingKey = "   ";
+    assert.deepEqual(await (await enviarAviso(`${BASE}/webhooks/pey`, SECRETO, aviso)).json(), { ok: true, duplicado: false });
+    await recogerPendiente();
+  }
+});
+
 test("el jurado ve el cuadre con las claves enmascaradas, pero no puede recuperar pagos", async () => {
   const sinAviso = cobroSinAviso({ haceSeg: 3 });
   try {

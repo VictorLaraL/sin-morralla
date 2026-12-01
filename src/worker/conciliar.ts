@@ -91,24 +91,32 @@ export async function apuntarEnPeySimulado(db: D1Database, f: FilaSimulada): Pro
 
 /**
  * Pide a pey una página de cobros del QR, sin pasarse de `limiteMs` (hora en ms en que se acaba la corrida).
- * Un 429 o el fin del tiempo detienen la corrida; cualquier otra falla es un error de esa máquina.
+ * Si se acaba el tiempo en la primera página, la máquina queda pendiente (CorridaDetenida); en las siguientes se
+ * regresa null y se conserva lo ya leído (lectura incompleta). Un 429 detiene la corrida; cualquier otra falla es un
+ * error de esa máquina.
  */
 function pedirPaginaDePey(env: Env, qrId: string, limiteMs: number) {
   return async (nextToken: string | null): Promise<unknown> => {
+    const sinTiempo = () => {
+      if (nextToken === null) throw new CorridaDetenida("se acabó el tiempo de la corrida");
+      return null;
+    };
     const resta = limiteMs - Date.now();
-    if (resta <= 0) throw new CorridaDetenida("se acabó el tiempo de la corrida");
+    if (resta <= 0) return sinTiempo();
     const consulta = nextToken ? `?nextToken=${encodeURIComponent(nextToken)}` : "";
     let respuesta: Response;
+    let texto: string;
     try {
+      // El tope de tiempo cubre la petición y la lectura del cuerpo, que usan la misma señal.
       respuesta = await fetch(`https://api.pey.mx/transaction/codi/qr/${encodeURIComponent(qrId)}${consulta}`, {
         headers: { Authorization: `Bearer ${env.PEY_API_KEY}` },
         signal: AbortSignal.timeout(Math.min(ESPERA_PEY_MS, resta)),
       });
+      texto = await respuesta.text();
     } catch (error) {
-      if (Date.now() >= limiteMs) throw new CorridaDetenida("se acabó el tiempo de la corrida");
+      if (Date.now() >= limiteMs) return sinTiempo();
       throw error;
     }
-    const texto = await respuesta.text();
     if (respuesta.status === 429) throw new CorridaDetenida("pey pidió bajar el ritmo (429)");
     if (!respuesta.ok) throw new Error(`pey respondió ${respuesta.status}: ${texto.slice(0, 200)}`);
     try {
@@ -212,7 +220,7 @@ export async function recuperarFaltantes(
   if (!conciliacionDisponible(env)) return resultado;
 
   // Cada minuto se empieza por otra máquina: si una corrida se corta, la siguiente revisa primero a las que faltaron.
-  const maquinas = rotarPorMinuto(await maquinasConQr(env.DB), ahora);
+  const maquinas = rotarPorMinuto(await maquinasConQr(env.DB), ahora, REVISION_AUTOMATICA_MIN);
   const limiteMs = Date.now() + limites.presupuestoMs;
   for (const [i, m] of maquinas.entries()) {
     let cuadre: CuadreMaquina;

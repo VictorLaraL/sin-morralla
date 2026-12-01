@@ -167,12 +167,14 @@ export function motivoNoRecuperable(t: TransaccionPey, confiable: boolean, ahora
 }
 
 /**
- * La lista empezando en un punto distinto cada minuto. Si una corrida se corta (tiempo o límite de pey), en la
- * siguiente las primeras son otras: ninguna máquina se queda sin revisar en todas las corridas.
+ * La lista empezando en un punto distinto en cada corrida. Se cuenta por corridas (minutos ÷ cadencia del cron), no
+ * por minutos: así, con cualquier cadencia, corridas seguidas empiezan en máquinas seguidas y, si una corrida se
+ * corta (tiempo o límite de pey), en la siguiente las primeras son otras.
  */
-export function rotarPorMinuto<T>(lista: T[], ahora: Date): T[] {
+export function rotarPorMinuto<T>(lista: T[], ahora: Date, cadenciaMin = 1): T[] {
   if (lista.length < 2) return [...lista];
-  const inicio = Math.floor(ahora.getTime() / 60_000) % lista.length;
+  const corrida = Math.floor(ahora.getTime() / 60_000 / Math.max(1, cadenciaMin));
+  const inicio = corrida % lista.length;
   return [...lista.slice(inicio), ...lista.slice(0, inicio)];
 }
 
@@ -182,12 +184,15 @@ export function inicioEnSegundos(desde: Date): { seg: number; iso: string } {
   return { seg, iso: new Date(seg * 1000).toISOString() };
 }
 
-/** Lo que regresa una página de GET /transaction/codi/qr/{id}: `items` y `nextToken` (o null si no hay más). */
+/**
+ * Pide una página de GET /transaction/codi/qr/{id} (`items` y `nextToken`, o null si no hay más). Si regresa null en
+ * lugar de una página, ya no hay tiempo para seguir: se conserva lo leído y la lectura queda incompleta.
+ */
 export type PedirPagina = (nextToken: string | null) => Promise<unknown>;
 
 export interface CobrosLeidos {
   transacciones: TransaccionPey[];
-  /** false si se dejó de leer (tope de páginas) antes de llegar al inicio del periodo. */
+  /** false si se dejó de leer (tope de páginas o de tiempo) antes de llegar al inicio del periodo. */
   completo: boolean;
   /** Cobros pagados que no se pudieron leer: no se recuperan; quedan para revisarlos a mano. */
   irreconocibles: number;
@@ -202,6 +207,7 @@ export async function leerCobros(pedirPagina: PedirPagina, qrId: string, desdeSe
   let siguiente: string | null = null;
   for (let pagina = 0; pagina < paginasMaximas; pagina++) {
     const cuerpo = await pedirPagina(siguiente);
+    if (cuerpo === null) return leidos; // sin tiempo para otra página: lo leído sirve, incompleto
     if (!esObjeto(cuerpo) || !Array.isArray(cuerpo.items)) throw new Error("pey regresó una lista de cobros con otra forma");
 
     let llegoAlInicio = false;

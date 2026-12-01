@@ -153,13 +153,17 @@ test("solo se recupera solo un pago con clave de rastreo, fuera del tiempo de gr
   assert.equal(motivoNoRecuperable(hace(60), false, ahora), "no-confiable");
 });
 
-test("cada minuto la revisión empieza por otra máquina, sin saltarse ninguna", () => {
+test("cada corrida la revisión empieza por otra máquina, sin saltarse ninguna", () => {
   const minuto = (n: number) => new Date(n * 60_000);
   assert.deepEqual(rotarPorMinuto(["a", "b", "c"], minuto(0)), ["a", "b", "c"]);
   assert.deepEqual(rotarPorMinuto(["a", "b", "c"], minuto(1)), ["b", "c", "a"]);
   assert.deepEqual(rotarPorMinuto(["a", "b", "c"], minuto(5)), ["c", "a", "b"]);
   assert.deepEqual(rotarPorMinuto(["a"], minuto(7)), ["a"]);
   assert.deepEqual(rotarPorMinuto([], minuto(7)), []);
+  // Con un cron cada 5 minutos y 5 máquinas, corridas seguidas también empiezan en máquinas seguidas.
+  const cinco = ["a", "b", "c", "d", "e"];
+  const primeras = [0, 5, 10, 15, 20].map((m) => rotarPorMinuto(cinco, minuto(m), 5)[0]);
+  assert.deepEqual(primeras, ["a", "b", "c", "d", "e"]);
 });
 
 test("el cuadre dice por qué no es confiable", () => {
@@ -216,8 +220,18 @@ test("cuenta los cobros pagados que no se pueden leer y no los recupera", async 
   assert.equal(r.irreconocibles, 1, "el pendiente no cuenta; el pagado sin id sí");
 });
 
+test("si se acaba el tiempo a media lectura, se conserva lo leído y queda incompleta", async () => {
+  const p = paginas({ items: [cobro("B", DESDE + 5)], nextToken: "t2" });
+  const pedir = async (token: string | null) => (token === null ? p.pedir(token) : null);
+  const r = await leerCobros(pedir, "qr", DESDE, 10);
+  assert.deepEqual(r.transacciones.map((t) => t.transactionId), ["B"]);
+  assert.equal(r.completo, false);
+});
+
 test("una página con otra forma es un error, no una lista vacía", async () => {
-  for (const cuerpo of [{ data: [] }, "texto", null, { items: "no" }]) {
+  for (const cuerpo of [{ data: [] }, "texto", undefined, 42, { items: "no" }]) {
     await assert.rejects(leerCobros(async () => cuerpo, "qr", DESDE, 10), /otra forma/);
   }
+  // null no es una página: significa "ya no hay tiempo" y deja la lectura incompleta, sin inventar cobros.
+  assert.deepEqual(await leerCobros(async () => null, "qr", DESDE, 10), { transacciones: [], completo: false, irreconocibles: 0 });
 });

@@ -67,6 +67,13 @@ export async function tocarMaquina(db: D1Database, id: string, ahora: string): P
 
 const DOS_DIAS_MS = 2 * 86_400_000;
 
+/** Fechas entre las que otro pago con la misma clave de rastreo cuenta como el mismo pago. */
+function ventanaDeClave(fechaPago: string): [string | null, string | null] {
+  const ms = Date.parse(fechaPago);
+  if (!Number.isFinite(ms)) return [null, null];
+  return [new Date(ms - DOS_DIAS_MS).toISOString(), new Date(ms + DOS_DIAS_MS).toISOString()];
+}
+
 export interface OpcionesRegistro {
   /** 1 = el aviso no llegó y el pago se trajo consultando a pey (src/worker/conciliar.ts). */
   recuperado?: boolean;
@@ -118,8 +125,9 @@ export async function registrarPago(
         pago.codiQrId,
         pago.montoCentavos,
         pago.transactionId,
-        new Date(Date.parse(pago.fechaPago) - DOS_DIAS_MS).toISOString(),
-        new Date(Date.parse(pago.fechaPago) + DOS_DIAS_MS).toISOString(),
+        // normalizarPago siempre da una fecha ISO en UTC; si algún día no se pudiera leer, la regla de la clave no
+        // aplica (BETWEEN con NULL no coincide) y el pago se registra solo por su transactionId.
+        ...ventanaDeClave(pago.fechaPago),
       ),
   ];
 
