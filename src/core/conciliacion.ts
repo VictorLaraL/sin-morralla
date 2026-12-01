@@ -1,0 +1,155 @@
+// Conciliación con pey: compara lo que pey cobró en el QR de una máquina con lo que Sin Morralla registró y decide
+// qué hacer con un pago cuyo aviso no llegó. Sin tocar la base de datos, para poder probarlo solo.
+//
+// Fuente: GET /transaction/codi/qr/{id} (docs.pey.mx/openapi.json, versión 2026-10-20): hasta 20 transacciones por
+// página, de la más reciente a la más antigua, con `nextToken` para la siguiente.
+
+export interface TransaccionPey {
+  transactionId: string;
+  montoCentavos: number;
+  claveRastreo: string | null;
+  /** Segundos Unix en que se pagó. */
+  fechaPagoSeg: number;
+  /** El pago con la forma del aviso de pey, para registrarlo por el mismo camino que un aviso (normalizarPago). */
+  aviso: Record<string, unknown>;
+}
+
+export interface PagoRegistrado {
+  transactionId: string;
+  montoCentavos: number;
+  claveRastreo: string | null;
+}
+
+type Objeto = Record<string, unknown>;
+
+function esObjeto(valor: unknown): valor is Objeto {
+  return typeof valor === "object" && valor !== null && !Array.isArray(valor);
+}
+
+function textoNoVacio(valor: unknown): string | null {
+  return typeof valor === "string" && valor.trim() !== "" ? valor : null;
+}
+
+/**
+ * Convierte un elemento de la lista de transacciones de un QR en una transacción pagada.
+ * Regresa null si no está pagada, no es CoDi o le faltan datos: nada dudoso se recupera.
+ */
+export function transaccionDeQr(item: unknown, codiQrId: string): TransaccionPey | null {
+  if (!esObjeto(item) || item.status !== "PAID") return null;
+  if (item.paymentMethod !== undefined && item.paymentMethod !== "CODI") return null;
+  const transactionId = textoNoVacio(item.id);
+  if (!transactionId) return null;
+
+  // Igual que en el aviso: solo un número o un texto decimal simple.
+  const crudo = item.amount;
+  const montoValido = typeof crudo === "number" || (typeof crudo === "string" && /^\s*\d+(\.\d+)?\s*$/.test(crudo));
+  if (!montoValido) return null;
+  const montoCentavos = Math.round(Number(crudo) * 100);
+  if (!Number.isFinite(montoCentavos) || montoCentavos <= 0) return null;
+
+  const fechaPagoSeg = Number(item.datePaid ?? item.dateCreated);
+  if (!Number.isFinite(fechaPagoSeg) || fechaPagoSeg <= 0) return null;
+
+  const metadata = esObjeto(item.metadata) ? item.metadata : {};
+  return {
+    transactionId,
+    montoCentavos,
+    claveRastreo: textoNoVacio(metadata.trackingKey),
+    fechaPagoSeg,
+    aviso: {
+      type: "codi.qr.payment_received",
+      amount: crudo,
+      codiQrId,
+      concept: typeof item.description === "string" ? item.description : "",
+      datePaid: fechaPagoSeg,
+      metadata,
+      transactionId,
+    },
+  };
+}
+
+export interface Cuadre {
+  /** true si pey y Sin Morralla tienen los mismos pagos con los mismos montos. */
+  cuadra: boolean;
+  sinMorralla: { pagos: number; totalCentavos: number };
+  pey: { pagos: number; totalCentavos: number };
+  /** Pagos que pey cobró y Sin Morralla no registró: un aviso que no llegó. Se pueden recuperar. */
+  faltanEnSinMorralla: TransaccionPey[];
+  /** Pagos que Sin Morralla registró y pey no reporta en el mismo periodo. */
+  faltanEnPey: PagoRegistrado[];
+  montosDistintos: Array<{ transactionId: string; sinMorrallaCentavos: number; peyCentavos: number }>;
+  /** El mismo pago (misma clave de rastreo) con otro identificador. Señal de que los identificadores no coinciden. */
+  mismaClaveOtroId: Array<{ peyId: string; registradoId: string }>;
+  /**
+   * false si hay pagos con la misma clave de rastreo y distinto identificador: entonces el identificador no sirve para
+   * saber qué falta y no se recupera nada de forma automática, para no registrar dos veces el mismo pago.
+   */
+  confiable: boolean;
+}
+
+/** Compara los pagos registrados con los que reporta pey para el mismo QR y periodo. */
+export function cuadrar(registrados: PagoRegistrado[], pey: TransaccionPey[]): Cuadre {
+  const total = (lista: Array<{ montoCentavos: number }>) => lista.reduce((suma, p) => suma + p.montoCentavos, 0);
+  const porId = new Map(registrados.map((p) => [p.transactionId, p]));
+  const porClave = new Map(registrados.filter((p) => p.claveRastreo).map((p) => [p.claveRastreo as string, p]));
+
+  const faltanEnSinMorralla: TransaccionPey[] = [];
+  const montosDistintos: Cuadre["montosDistintos"] = [];
+  const mismaClaveOtroId: Cuadre["mismaClaveOtroId"] = [];
+  const vistos = new Set<string>();
+
+  for (const t of pey) {
+    const registrado = porId.get(t.transactionId);
+    if (registrado) {
+      vistos.add(registrado.transactionId);
+      if (registrado.montoCentavos !== t.montoCentavos) {
+        montosDistintos.push({ transactionId: t.transactionId, sinMorrallaCentavos: registrado.montoCentavos, peyCentavos: t.montoCentavos });
+      }
+      continue;
+    }
+    const mismaClave = t.claveRastreo ? porClave.get(t.claveRastreo) : undefined;
+    if (mismaClave) {
+      vistos.add(mismaClave.transactionId);
+      mismaClaveOtroId.push({ peyId: t.transactionId, registradoId: mismaClave.transactionId });
+      continue;
+    }
+    faltanEnSinMorralla.push(t);
+  }
+  const faltanEnPey = registrados.filter((p) => !vistos.has(p.transactionId));
+
+  return {
+    cuadra: faltanEnSinMorralla.length === 0 && faltanEnPey.length === 0 && montosDistintos.length === 0 && mismaClaveOtroId.length === 0,
+    sinMorralla: { pagos: registrados.length, totalCentavos: total(registrados) },
+    pey: { pagos: pey.length, totalCentavos: total(pey) },
+    faltanEnSinMorralla,
+    faltanEnPey,
+    montosDistintos,
+    mismaClaveOtroId,
+    confiable: mismaClaveOtroId.length === 0,
+  };
+}
+
+/** El aviso normal llega en segundos: antes de este tiempo no se recupera nada, para no adelantarse al aviso. */
+export const GRACIA_AVISO_MS = 45_000;
+
+/** Un pago recuperado se sirve solo si es reciente: después, lo más probable es que el cliente ya se haya ido. */
+export const VENTANA_SERVICIO_MS = 3 * 60_000;
+
+/** true si ya pasó el tiempo de gracia del aviso y conviene recuperar el pago. */
+export function listoParaRecuperar(fechaPagoSeg: number, ahora: Date): boolean {
+  return ahora.getTime() - fechaPagoSeg * 1000 >= GRACIA_AVISO_MS;
+}
+
+/**
+ * Decide si un pago recuperado se manda a la máquina. Si no, regresa la nota con la que queda por atender.
+ * Un pago con fecha en el futuro (relojes desfasados) se toma como reciente.
+ */
+export function decisionRecuperado(fechaPagoIso: string, ahora: Date): { servir: true } | { servir: false; nota: string } {
+  const transcurrido = ahora.getTime() - Date.parse(fechaPagoIso);
+  if (!(transcurrido > VENTANA_SERVICIO_MS)) return { servir: true };
+  const minutos = Math.round(transcurrido / 60_000);
+  return {
+    servir: false,
+    nota: `Recuperado de pey ${minutos} min después del pago (su aviso no llegó): la máquina no lo sirvió. Requiere devolución si el cliente la pide`,
+  };
+}

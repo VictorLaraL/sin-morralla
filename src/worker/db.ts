@@ -65,6 +65,13 @@ export async function tocarMaquina(db: D1Database, id: string, ahora: string): P
     .run();
 }
 
+export interface OpcionesRegistro {
+  /** 1 = el aviso no llegó y el pago se trajo consultando a pey (src/worker/conciliar.ts). */
+  recuperado?: boolean;
+  /** Si viene, el crédito no se manda a la máquina: queda por atender con esta nota (pago recuperado tarde). */
+  noServir?: string;
+}
+
 /**
  * Registra el pago y su crédito en una sola transacción (batch de D1).
  * Si el pago ya existía (reintento de pey o aviso repetido), no se crea nada y `nuevo` es false.
@@ -75,12 +82,13 @@ export async function registrarPago(
   pago: PagoRecibido,
   destino: { maquina: FilaMaquina; credito: Credito } | null,
   ahora: string,
+  opciones: OpcionesRegistro = {},
 ): Promise<{ nuevo: boolean; credito: FilaCredito | null }> {
   const sentencias = [
     db
       .prepare(
-        `INSERT INTO pagos (transaction_id, webhook_id, tipo, maquina_id, codi_qr_id, monto_centavos, concepto, clave_rastreo, fecha_pago, recibido_en)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (transaction_id) DO NOTHING`,
+        `INSERT INTO pagos (transaction_id, webhook_id, tipo, maquina_id, codi_qr_id, monto_centavos, concepto, clave_rastreo, fecha_pago, recibido_en, recuperado)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (transaction_id) DO NOTHING`,
       )
       .bind(
         pago.transactionId,
@@ -93,6 +101,7 @@ export async function registrarPago(
         pago.claveRastreo,
         pago.fechaPago,
         ahora,
+        opciones.recuperado ? 1 : 0,
       ),
   ];
 
@@ -100,6 +109,8 @@ export async function registrarPago(
   if (destino) {
     const { maquina: m, credito: c } = destino;
     const virtual = m.virtual === 1;
+    // Un pago recuperado tarde no se sirve: el cliente ya se fue. En la demo no hay máquina, así que no aplica.
+    const noServir = c.pulsos > 0 && !virtual && opciones.noServir ? opciones.noServir : null;
     credito = {
       id: generarId("c"),
       maquina_id: m.id,
@@ -108,8 +119,8 @@ export async function registrarPago(
       pulsos: c.pulsos,
       excedente_centavos: c.excedenteCentavos,
       origen: "codi",
-      estado: c.pulsos === 0 ? "sin-servicio" : virtual ? "entregado" : "pendiente",
-      nota: c.nota,
+      estado: c.pulsos === 0 ? "sin-servicio" : noServir ? "vencido" : virtual ? "entregado" : "pendiente",
+      nota: noServir ?? c.nota,
       creado_en: ahora,
       entregado_en: virtual && c.pulsos > 0 ? ahora : null,
     };

@@ -6,8 +6,8 @@
 // Responde 500 ante errores inesperados para que pey reintente.
 
 import { verificarAviso } from "../core/firma.ts";
-import { esEventoDePago, normalizarPago } from "../core/pagos.ts";
-import { calcularCredito, creditoDemo } from "../core/pulsos.ts";
+import { esEventoDePago, normalizarPago, type PagoRecibido } from "../core/pagos.ts";
+import { calcularCredito, creditoDemo, type Credito } from "../core/pulsos.ts";
 import { maquina, maquinaPorQr, registrarPago, type FilaCredito, type FilaMaquina } from "./db.ts";
 import { json, log } from "./http.ts";
 
@@ -18,6 +18,28 @@ export interface PagoProcesado {
   credito: FilaCredito | null;
   montoCentavos: number;
   fechaPago: string;
+}
+
+/**
+ * De qué máquina es un pago (por el QR pagado o por la metadata con la que se creó) y cuántos pulsos le tocan.
+ * Lo usan el aviso de pey y la recuperación de pagos cuyo aviso no llegó (src/worker/conciliar.ts).
+ */
+export async function ubicarPago(db: D1Database, pago: PagoRecibido): Promise<{ destino: FilaMaquina | null; credito: Credito | null }> {
+  let destino: FilaMaquina | null = pago.codiQrId ? await maquinaPorQr(db, pago.codiQrId) : null;
+  if (!destino && typeof pago.metadata.maquina === "string") destino = await maquina(db, pago.metadata.maquina);
+  if (!destino) return { destino: null, credito: null };
+  const credito =
+    destino.virtual === 1
+      ? creditoDemo(pago.montoCentavos)
+      : calcularCredito(
+        {
+          valorPulsoCentavos: destino.valor_pulso_centavos,
+          maxPulsos: destino.max_pulsos,
+          precioCentavos: destino.precio_centavos,
+        },
+        pago.montoCentavos,
+      );
+  return { destino, credito };
 }
 
 export async function manejarAviso(
@@ -59,22 +81,7 @@ export async function manejarAviso(
     return json({ ok: true, ignorado: true, motivo });
   }
 
-  let destino: FilaMaquina | null = pago.codiQrId ? await maquinaPorQr(env.DB, pago.codiQrId) : null;
-  if (!destino && typeof pago.metadata.maquina === "string") destino = await maquina(env.DB, pago.metadata.maquina);
-
-  const credito = !destino
-    ? null
-    : destino.virtual === 1
-      ? creditoDemo(pago.montoCentavos)
-      : calcularCredito(
-        {
-          valorPulsoCentavos: destino.valor_pulso_centavos,
-          maxPulsos: destino.max_pulsos,
-          precioCentavos: destino.precio_centavos,
-        },
-        pago.montoCentavos,
-      );
-
+  const { destino, credito } = await ubicarPago(env.DB, pago);
   const ahora = new Date().toISOString();
   const resultado = await registrarPago(env.DB, pago, destino && credito ? { maquina: destino, credito } : null, ahora);
   if (!resultado.nuevo) return json({ ok: true, duplicado: true });

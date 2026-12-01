@@ -13,6 +13,10 @@
 // POST /api/portal/creditos/:id/devuelto     marca un pago por atender como devuelto
 // POST /api/portal/creditos/:id/atendido     cierra una entrega interrumpida: el cliente sí recibió todo
 // GET  /api/portal/contactos                 interesados que dejaron sus datos en la landing
+// GET  /api/portal/cuadre                    cuadre del día contra pey: qué cobró pey en el QR de cada máquina y qué
+//                                            registró Sin Morralla (el jurado también lo ve, con claves enmascaradas)
+// POST /api/portal/cuadre/recuperar          registra ahora los pagos del día que pey cobró y cuyo aviso no llegó
+//                                            (lo mismo que hace el cron cada minuto con la última media hora)
 
 import { compararSecreto, firmarBoleto, generarToken, sha256Hex, verificarBoleto } from "../core/tokens.ts";
 import {
@@ -23,6 +27,8 @@ import {
   validarConfigMaquina,
   validarPulsosPrueba,
 } from "../core/validaciones.ts";
+import { listoParaRecuperar } from "../core/conciliacion.ts";
+import { conciliacionDisponible, cuadreDeMaquina, maquinasConQr, recuperarFaltantes, type AlRecuperar } from "./conciliar.ts";
 import { crearCreditoPrueba, maquina, type FilaMaquina } from "./db.ts";
 import { json, log, tokenBearer } from "./http.ts";
 import { crearQrFijo } from "./pey.ts";
@@ -44,9 +50,12 @@ async function rolDe(request: Request, env: Env): Promise<Rol | null> {
   return null;
 }
 
-/** Lo único que el jurado puede pedir: el resumen y el boleto del canal en vivo. */
+/** Lo único que el jurado puede pedir: el resumen, el cuadre con pey y el boleto del canal en vivo. */
 function permitidoAlJurado(metodo: string, ruta: string): boolean {
-  return (metodo === "GET" && ruta === "/api/portal/resumen") || (metodo === "POST" && ruta === "/api/portal/boleto");
+  return (
+    (metodo === "GET" && (ruta === "/api/portal/resumen" || ruta === "/api/portal/cuadre")) ||
+    (metodo === "POST" && ruta === "/api/portal/boleto")
+  );
 }
 
 function enmascararFilas<T extends { clave_rastreo?: unknown }>(filas: T[]): T[] {
@@ -94,12 +103,12 @@ async function resumen(db: D1Database, paginaPagos: number, paginaAtender: numbe
     db.prepare("SELECT COUNT(*) AS pagos, COALESCE(SUM(monto_centavos), 0) AS total FROM pagos WHERE fecha_pago >= ?").bind(desdeSemana),
     db.prepare(
       `SELECT p.transaction_id, p.maquina_id, m.nombre AS maquina_nombre, p.monto_centavos, p.fecha_pago, p.clave_rastreo,
-              c.estado AS credito_estado, c.pulsos
+              p.recuperado, c.estado AS credito_estado, c.pulsos
        FROM pagos p LEFT JOIN maquinas m ON m.id = p.maquina_id LEFT JOIN creditos c ON c.transaction_id = p.transaction_id
        ORDER BY p.fecha_pago DESC, p.recibido_en DESC LIMIT ? OFFSET ?`,
     ).bind(POR_PAGINA, (paginaPagos - 1) * POR_PAGINA),
     db.prepare(
-      `SELECT c.*, m.nombre AS maquina_nombre, p.clave_rastreo, p.fecha_pago
+      `SELECT c.*, m.nombre AS maquina_nombre, p.clave_rastreo, p.fecha_pago, p.recuperado
        FROM creditos c JOIN maquinas m ON m.id = c.maquina_id LEFT JOIN pagos p ON p.transaction_id = c.transaction_id
        WHERE ${FILTRO_POR_ATENDER}
        ORDER BY COALESCE(p.fecha_pago, c.creado_en) DESC, c.creado_en DESC LIMIT ? OFFSET ?`,
@@ -128,11 +137,57 @@ async function resumen(db: D1Database, paginaPagos: number, paginaAtender: numbe
   };
 }
 
+/** Cuadre del día (desde la medianoche de la CDMX) de cada máquina con QR contra lo que cobró pey. */
+async function cuadreDelDia(env: Env, jurado: boolean) {
+  const desde = new Date(inicioDelDiaCdmx());
+  const ahora = new Date();
+  if (!conciliacionDisponible(env)) return { disponible: false, cuadra: false, desde: desde.toISOString(), revisadoEn: ahora.toISOString(), maquinas: [] };
+  const clave = (c: string | null) => (jurado ? enmascararRastreo(c) : c);
+  const maquinas = await Promise.all(
+    (await maquinasConQr(env.DB)).map(async (m) => {
+      try {
+        const c = await cuadreDeMaquina(env, m, desde);
+        return {
+          maquinaId: c.maquinaId,
+          nombre: c.nombre,
+          cuadra: c.cuadra,
+          confiable: c.confiable,
+          completo: c.completo,
+          pey: c.pey,
+          sinMorralla: c.sinMorralla,
+          faltanEnSinMorralla: c.faltanEnSinMorralla.map((t) => ({
+            transactionId: t.transactionId,
+            montoCentavos: t.montoCentavos,
+            fechaPago: new Date(t.fechaPagoSeg * 1000).toISOString(),
+            claveRastreo: clave(t.claveRastreo),
+            // Antes del tiempo de gracia todavía puede llegar su aviso: no se recupera ni se marca como problema.
+            esperandoAviso: !listoParaRecuperar(t.fechaPagoSeg, ahora),
+          })),
+          faltanEnPey: c.faltanEnPey.map((p) => ({ ...p, claveRastreo: clave(p.claveRastreo) })),
+          montosDistintos: c.montosDistintos,
+          mismaClaveOtroId: c.mismaClaveOtroId,
+        };
+      } catch (error) {
+        log("cuadre_fallido", { maquina: m.id, mensaje: error instanceof Error ? error.message : String(error) });
+        return { maquinaId: m.id, nombre: m.nombre, error: "No se pudo consultar a pey. Intenta en un momento." };
+      }
+    }),
+  );
+  return {
+    disponible: true,
+    cuadra: maquinas.every((m) => "cuadra" in m && m.cuadra),
+    desde: desde.toISOString(),
+    revisadoEn: ahora.toISOString(),
+    maquinas,
+  };
+}
+
 export async function manejarPortal(
   request: Request,
   env: Env,
   url: URL,
   conectar: (canal: "portal") => Promise<Response>,
+  alRecuperar?: AlRecuperar,
 ): Promise<Response> {
   if (!env.PORTAL_TOKEN) return json({ error: "Falta configurar PORTAL_TOKEN" }, 503);
   const metodo = request.method;
@@ -159,6 +214,13 @@ export async function manejarPortal(
       pagosRecientes: enmascararFilas(datos.pagosRecientes as Array<{ clave_rastreo?: unknown }>),
       porAtender: enmascararFilas(datos.porAtender as Array<{ clave_rastreo?: unknown }>),
     });
+  }
+  if (metodo === "GET" && url.pathname === "/api/portal/cuadre") return json(await cuadreDelDia(env, rol === "jurado"));
+  if (metodo === "POST" && url.pathname === "/api/portal/cuadre/recuperar") {
+    if (!conciliacionDisponible(env)) return json({ error: "Falta configurar PEY_API_KEY" }, 503);
+    const r = await recuperarFaltantes(env, new Date(inicioDelDiaCdmx()), new Date(), alRecuperar);
+    if (r.recuperados > 0 || r.errores > 0 || r.omitidas > 0) log("conciliacion_manual", { ...r });
+    return json({ ok: true, ...r });
   }
   if (metodo === "GET" && url.pathname === "/api/portal/contactos") {
     const r = await env.DB.prepare("SELECT * FROM contactos ORDER BY creado_en DESC LIMIT 100").all();

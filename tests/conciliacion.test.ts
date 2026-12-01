@@ -1,0 +1,129 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  cuadrar,
+  decisionRecuperado,
+  GRACIA_AVISO_MS,
+  listoParaRecuperar,
+  transaccionDeQr,
+  VENTANA_SERVICIO_MS,
+  type PagoRegistrado,
+  type TransaccionPey,
+} from "../src/core/conciliacion.ts";
+import { normalizarPago } from "../src/core/pagos.ts";
+
+// Forma del ejemplo de GET /transaction/codi/qr/{id} en docs.pey.mx/openapi.json (versión 2026-10-20).
+const itemPey = {
+  id: "01M85BYRNG6FAVQ1ASPHTRJ2M7",
+  status: "PAID",
+  amount: 13,
+  amountBreakdown: { base: 13 },
+  currency: "MXN",
+  paymentMethod: "CODI",
+  description: "Garrafón",
+  dateCreated: 1795480190,
+  datePaid: 1795480200,
+  metadata: { clabe: "000000000000000000", bankCode: 40012, accountType: 40, trackingKey: "4443841739", externalMetadata: { maquina: "agua-01" } },
+};
+
+test("convierte una transacción pagada de pey en centavos y en un aviso que se registra por el mismo camino", () => {
+  const t = transaccionDeQr(itemPey, "35fe2b8736");
+  assert.ok(t);
+  assert.deepEqual([t.transactionId, t.montoCentavos, t.claveRastreo, t.fechaPagoSeg], ["01M85BYRNG6FAVQ1ASPHTRJ2M7", 1300, "4443841739", 1795480200]);
+
+  const pago = normalizarPago("recuperado:01M85BYRNG6FAVQ1ASPHTRJ2M7", t.aviso);
+  assert.deepEqual(pago, {
+    webhookId: "recuperado:01M85BYRNG6FAVQ1ASPHTRJ2M7",
+    tipo: "qr",
+    transactionId: "01M85BYRNG6FAVQ1ASPHTRJ2M7",
+    montoCentavos: 1300,
+    concepto: "Garrafón",
+    codiQrId: "35fe2b8736",
+    claveRastreo: "4443841739",
+    fechaPago: new Date(1795480200 * 1000).toISOString(),
+    metadata: { maquina: "agua-01" },
+  });
+});
+
+test("no recupera transacciones pendientes, de tarjeta o con datos dudosos", () => {
+  const qr = "35fe2b8736";
+  assert.equal(transaccionDeQr({ ...itemPey, status: "PENDING" }, qr), null);
+  assert.equal(transaccionDeQr({ ...itemPey, paymentMethod: "CARD" }, qr), null);
+  assert.equal(transaccionDeQr({ ...itemPey, id: "" }, qr), null);
+  assert.equal(transaccionDeQr({ ...itemPey, amount: null }, qr), null);
+  assert.equal(transaccionDeQr({ ...itemPey, amount: "13 pesos" }, qr), null);
+  assert.equal(transaccionDeQr({ ...itemPey, amount: 0 }, qr), null);
+  assert.equal(transaccionDeQr({ ...itemPey, datePaid: undefined, dateCreated: undefined }, qr), null);
+  assert.equal(transaccionDeQr("PAID", qr), null);
+  assert.equal(transaccionDeQr(null, qr), null);
+});
+
+test("acepta el monto como texto decimal y la fecha de creación si falta la de pago", () => {
+  const t = transaccionDeQr({ ...itemPey, amount: "0.01", datePaid: undefined, metadata: undefined }, "qr");
+  assert.ok(t);
+  assert.deepEqual([t.montoCentavos, t.fechaPagoSeg, t.claveRastreo], [1, 1795480190, null]);
+});
+
+const tx = (id: string, montoCentavos: number, claveRastreo: string | null = null): TransaccionPey => ({
+  transactionId: id,
+  montoCentavos,
+  claveRastreo,
+  fechaPagoSeg: 1795480200,
+  aviso: {},
+});
+const reg = (id: string, montoCentavos: number, claveRastreo: string | null = null): PagoRegistrado => ({ transactionId: id, montoCentavos, claveRastreo });
+
+test("cuadra cuando pey y Sin Morralla tienen los mismos pagos", () => {
+  const c = cuadrar([reg("A", 1300), reg("B", 1)], [tx("B", 1), tx("A", 1300)]);
+  assert.equal(c.cuadra, true);
+  assert.deepEqual([c.pey, c.sinMorralla], [{ pagos: 2, totalCentavos: 1301 }, { pagos: 2, totalCentavos: 1301 }]);
+  assert.equal(c.confiable, true);
+});
+
+test("detecta el pago cuyo aviso no llegó y el que pey no reporta", () => {
+  const c = cuadrar([reg("A", 1300), reg("SOLO-AQUI", 500)], [tx("A", 1300), tx("PERDIDO", 2200)]);
+  assert.equal(c.cuadra, false);
+  assert.deepEqual(c.faltanEnSinMorralla.map((t) => t.transactionId), ["PERDIDO"]);
+  assert.deepEqual(c.faltanEnPey, [reg("SOLO-AQUI", 500)]);
+  assert.equal(c.confiable, true);
+});
+
+test("señala montos distintos del mismo pago", () => {
+  const c = cuadrar([reg("A", 1300)], [tx("A", 1200)]);
+  assert.equal(c.cuadra, false);
+  assert.deepEqual(c.montosDistintos, [{ transactionId: "A", sinMorrallaCentavos: 1300, peyCentavos: 1200 }]);
+  assert.deepEqual(c.faltanEnSinMorralla, []);
+});
+
+test("el mismo pago con otro identificador (misma clave de rastreo) no se da por faltante y frena la recuperación", () => {
+  const c = cuadrar([reg("ID-DEL-AVISO", 1300, "4443841739")], [tx("ID-DE-LA-LISTA", 1300, "4443841739"), tx("OTRO", 100)]);
+  assert.deepEqual(c.mismaClaveOtroId, [{ peyId: "ID-DE-LA-LISTA", registradoId: "ID-DEL-AVISO" }]);
+  assert.deepEqual(c.faltanEnPey, [], "el registrado sí está en pey, con otro identificador");
+  assert.deepEqual(c.faltanEnSinMorralla.map((t) => t.transactionId), ["OTRO"]);
+  assert.equal(c.confiable, false);
+  assert.equal(c.cuadra, false);
+});
+
+test("sin pagos en ningún lado, cuadra", () => {
+  assert.equal(cuadrar([], []).cuadra, true);
+});
+
+test("no recupera un pago antes del tiempo de gracia del aviso", () => {
+  const ahora = new Date("2026-12-01T18:00:00Z");
+  const seg = (ms: number) => (ahora.getTime() - ms) / 1000;
+  assert.equal(listoParaRecuperar(seg(GRACIA_AVISO_MS - 1000), ahora), false);
+  assert.equal(listoParaRecuperar(seg(GRACIA_AVISO_MS), ahora), true);
+  assert.equal(listoParaRecuperar(seg(10 * 60_000), ahora), true);
+});
+
+test("un pago recuperado se sirve si es reciente; si no, queda por atender con su nota", () => {
+  const ahora = new Date("2026-12-01T18:00:00Z");
+  const hace = (ms: number) => new Date(ahora.getTime() - ms).toISOString();
+  assert.deepEqual(decisionRecuperado(hace(60_000), ahora), { servir: true });
+  assert.deepEqual(decisionRecuperado(hace(VENTANA_SERVICIO_MS), ahora), { servir: true });
+  assert.deepEqual(decisionRecuperado(hace(-30_000), ahora), { servir: true }, "reloj desfasado: se toma como reciente");
+
+  const tarde = decisionRecuperado(hace(10 * 60_000), ahora);
+  assert.equal(tarde.servir, false);
+  assert.match(tarde.servir ? "" : tarde.nota, /^Recuperado de pey 10 min después del pago .*Requiere devolución si el cliente la pide$/);
+});

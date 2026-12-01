@@ -2,12 +2,14 @@
 //
 // GET  /api/demo           QR de la máquina demo y cuántos pagos lleva hoy (sin datos personales).
 // GET  /api/demo/en-vivo   WebSocket: avisa cada pago a la demo para llenar el garrafón.
-// POST /api/demo/simular   Solo con SIMULACION=1: manda un aviso firmado por el mismo camino que pey.
+// POST /api/demo/simular   Solo con SIMULACION=1: apunta el cobro en el libro simulado de pey y manda un aviso firmado
+//                          por el mismo camino que pey (así el cuadre del portal también cuadra en local).
 // POST /api/contacto       "Quiero probarlo en mi máquina".
 
 import { firmarAviso } from "../core/firma.ts";
 import { generarId, sha256Hex } from "../core/tokens.ts";
 import { inicioDelDiaCdmx, validarContacto } from "../core/validaciones.ts";
+import { apuntarEnPeySimulado } from "./conciliar.ts";
 import { maquina, type FilaMaquina } from "./db.ts";
 import { json } from "./http.ts";
 import { crearQrFijo } from "./pey.ts";
@@ -67,14 +69,28 @@ export async function manejarPublico(
     if (env.SIMULACION !== "1") return json({ error: "No encontrado" }, 404);
     const m = await demoConQr(env);
     if (!m?.qr_id) return json({ error: "La demo no tiene QR" }, 503);
+    const montoCentavos = m.qr_monto_centavos ?? m.precio_centavos;
+    const transactionId = generarId("SIMTX");
+    const claveRastreo = generarId("SIMRK");
+    const fechaSeg = Math.floor(Date.now() / 1000);
+    const concepto = "Demo Sin Morralla (simulado)";
+    await apuntarEnPeySimulado(env.DB, {
+      transaction_id: transactionId,
+      codi_qr_id: m.qr_id,
+      monto_centavos: montoCentavos,
+      concepto,
+      clave_rastreo: claveRastreo,
+      fecha_seg: fechaSeg,
+      maquina_id: "demo",
+    });
     const cuerpo = JSON.stringify({
       type: "codi.qr.payment_received",
-      amount: (m.qr_monto_centavos ?? m.precio_centavos) / 100,
+      amount: montoCentavos / 100,
       codiQrId: m.qr_id,
-      concept: "Demo Sin Morralla (simulado)",
-      datePaid: Math.floor(Date.now() / 1000),
-      metadata: { trackingKey: "SIMULADO", externalMetadata: { maquina: "demo" } },
-      transactionId: generarId("SIMTX"),
+      concept: concepto,
+      datePaid: fechaSeg,
+      metadata: { trackingKey: claveRastreo, externalMetadata: { maquina: "demo" } },
+      transactionId,
     });
     const id = generarId("msg_sim");
     const ts = Math.floor(Date.now() / 1000);
