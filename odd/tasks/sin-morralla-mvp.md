@@ -231,6 +231,16 @@ explorador de solo lectura.
   - Una prueba vieja usaba siempre la clave de rastreo "SIM" y chocó con la nueva regla en la base local; ahora usa
     una clave única por corrida, como un pago real.
   Pruebas: unitarias 64/64, e2e 47/47, navegador sin errores.
+  **Segunda ronda (`652804d..d9570b0`): aprobadas y confirmadas.** Atendidas en el commit siguiente: la regla de la
+  clave de rastreo se limita a pagos con ±2 días de diferencia y no usa claves en blanco (una clave puede repetirse
+  otro día); el tiempo de la corrida se acota también dentro de cada página pedida a pey, no solo entre máquinas; cada
+  minuto se empieza por otra máquina para que ninguna se quede sin revisar; los cobros sin clave se cuentan en el
+  resumen de la corrida en lugar de un renglón de log por minuto; el cuadre dice por qué una máquina no es confiable
+  (`misma-clave` o `sin-coincidencias`); en el portal, un motivo desconocido o ausente no se ofrece para recuperar y
+  los motivos se definen una sola vez. Aceptado a propósito: con pocas ventas, un aviso recién llegado que la lista de
+  pey todavía no muestra apaga la recuperación de esa corrida; se recupera en la siguiente. Descartado con evidencia:
+  el servidor sí manda `noRecuperable` y `revisionAutomaticaMin` (`src/worker/portal.ts`; la e2e lo comprueba).
+  Pruebas: unitarias 67/67, e2e 48/48.
 - **L9 T4 tamaño:** el commit del Worker de T4 pasa de ~400 líneas (≈470 de código y 113 de pruebas e2e) porque el
   ruteo de la demo, el portal y el difusor vive en el mismo `index.ts`; las validaciones van en un commit previo.
 - **L5 Evidencia previa:** prueba del 23 de noviembre: el mismo QR fijo de $0.01 aceptó dos pagos y pey registró dos
