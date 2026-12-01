@@ -184,9 +184,15 @@ export function inicioEnSegundos(desde: Date): { seg: number; iso: string } {
   return { seg, iso: new Date(seg * 1000).toISOString() };
 }
 
+/** Cada cuánto corre la revisión automática. Debe coincidir con `triggers.crons` de wrangler.jsonc (lo prueba un test). */
+export const REVISION_AUTOMATICA_MIN = 1;
+
+/** Lo que regresa quien pide páginas cuando ya no hay tiempo para otra. Distinto de cualquier respuesta de pey. */
+export const SIN_TIEMPO: unique symbol = Symbol("sin-tiempo");
+
 /**
- * Pide una página de GET /transaction/codi/qr/{id} (`items` y `nextToken`, o null si no hay más). Si regresa null en
- * lugar de una página, ya no hay tiempo para seguir: se conserva lo leído y la lectura queda incompleta.
+ * Pide una página de GET /transaction/codi/qr/{id} (`items` y `nextToken`, o null si no hay más). Si regresa
+ * SIN_TIEMPO, se conserva lo leído y la lectura queda incompleta. Cualquier otra cosa sin `items` es un error.
  */
 export type PedirPagina = (nextToken: string | null) => Promise<unknown>;
 
@@ -207,7 +213,7 @@ export async function leerCobros(pedirPagina: PedirPagina, qrId: string, desdeSe
   let siguiente: string | null = null;
   for (let pagina = 0; pagina < paginasMaximas; pagina++) {
     const cuerpo = await pedirPagina(siguiente);
-    if (cuerpo === null) return leidos; // sin tiempo para otra página: lo leído sirve, incompleto
+    if (cuerpo === SIN_TIEMPO) return leidos; // sin tiempo para otra página: lo leído sirve, incompleto
     if (!esObjeto(cuerpo) || !Array.isArray(cuerpo.items)) throw new Error("pey regresó una lista de cobros con otra forma");
 
     let llegoAlInicio = false;

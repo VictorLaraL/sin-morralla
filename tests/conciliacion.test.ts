@@ -8,12 +8,15 @@ import {
   leerCobros,
   listoParaRecuperar,
   motivoNoRecuperable,
+  REVISION_AUTOMATICA_MIN,
   rotarPorMinuto,
+  SIN_TIEMPO,
   transaccionDeQr,
   VENTANA_SERVICIO_MS,
   type PagoRegistrado,
   type TransaccionPey,
 } from "../src/core/conciliacion.ts";
+import { readFileSync } from "node:fs";
 import { normalizarPago } from "../src/core/pagos.ts";
 
 // Forma del ejemplo de GET /transaction/codi/qr/{id} en docs.pey.mx/openapi.json (versión 2026-10-20).
@@ -166,6 +169,13 @@ test("cada corrida la revisión empieza por otra máquina, sin saltarse ninguna"
   assert.deepEqual(primeras, ["a", "b", "c", "d", "e"]);
 });
 
+test("la cadencia de la revisión coincide con el cron de wrangler.jsonc", () => {
+  const config = readFileSync("wrangler.jsonc", "utf8") // npm test corre desde la raíz del proyecto;
+  const cron = /"crons"\s*:\s*\[\s*"([^"]+)"/.exec(config)?.[1];
+  const cadencia = cron === "* * * * *" ? 1 : Number(/^\*\/(\d+) \* \* \* \*$/.exec(cron ?? "")?.[1]);
+  assert.equal(REVISION_AUTOMATICA_MIN, cadencia, `cron "${cron}"`);
+});
+
 test("el cuadre dice por qué no es confiable", () => {
   assert.equal(cuadrar([reg("A", 1)], [tx("A", 1)]).motivoNoConfiable, null);
   assert.equal(cuadrar([reg("X", 1, "K")], [tx("Y", 1, "K")]).motivoNoConfiable, "misma-clave");
@@ -222,16 +232,16 @@ test("cuenta los cobros pagados que no se pueden leer y no los recupera", async 
 
 test("si se acaba el tiempo a media lectura, se conserva lo leído y queda incompleta", async () => {
   const p = paginas({ items: [cobro("B", DESDE + 5)], nextToken: "t2" });
-  const pedir = async (token: string | null) => (token === null ? p.pedir(token) : null);
+  const pedir = async (token: string | null) => (token === null ? p.pedir(token) : SIN_TIEMPO);
   const r = await leerCobros(pedir, "qr", DESDE, 10);
   assert.deepEqual(r.transacciones.map((t) => t.transactionId), ["B"]);
   assert.equal(r.completo, false);
 });
 
 test("una página con otra forma es un error, no una lista vacía", async () => {
-  for (const cuerpo of [{ data: [] }, "texto", undefined, 42, { items: "no" }]) {
+  for (const cuerpo of [{ data: [] }, "texto", null, undefined, 42, { items: "no" }]) {
     await assert.rejects(leerCobros(async () => cuerpo, "qr", DESDE, 10), /otra forma/);
   }
-  // null no es una página: significa "ya no hay tiempo" y deja la lectura incompleta, sin inventar cobros.
-  assert.deepEqual(await leerCobros(async () => null, "qr", DESDE, 10), { transacciones: [], completo: false, irreconocibles: 0 });
+  // SIN_TIEMPO no es una página: deja la lectura incompleta, sin inventar cobros. Un `null` de pey sí es un error.
+  assert.deepEqual(await leerCobros(async () => SIN_TIEMPO, "qr", DESDE, 10), { transacciones: [], completo: false, irreconocibles: 0 });
 });

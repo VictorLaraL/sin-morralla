@@ -13,7 +13,9 @@ import {
   inicioEnSegundos,
   leerCobros,
   motivoNoRecuperable,
+  REVISION_AUTOMATICA_MIN,
   rotarPorMinuto,
+  SIN_TIEMPO,
   transaccionDeQr,
   type Cuadre,
   type PagoRegistrado,
@@ -24,8 +26,7 @@ import { registrarPago, type FilaMaquina } from "./db.ts";
 import { log } from "./http.ts";
 import { ubicarPago, type PagoProcesado } from "./webhook.ts";
 
-/** Cada cuánto corre la revisión automática. Debe coincidir con `triggers.crons` de wrangler.jsonc. */
-export const REVISION_AUTOMATICA_MIN = 1;
+export { REVISION_AUTOMATICA_MIN };
 
 /** Tope de tiempo por página pedida a pey. */
 const ESPERA_PEY_MS = 8_000;
@@ -92,14 +93,14 @@ export async function apuntarEnPeySimulado(db: D1Database, f: FilaSimulada): Pro
 /**
  * Pide a pey una página de cobros del QR, sin pasarse de `limiteMs` (hora en ms en que se acaba la corrida).
  * Si se acaba el tiempo en la primera página, la máquina queda pendiente (CorridaDetenida); en las siguientes se
- * regresa null y se conserva lo ya leído (lectura incompleta). Un 429 detiene la corrida; cualquier otra falla es un
+ * regresa SIN_TIEMPO y se conserva lo ya leído (lectura incompleta). Un 429 detiene la corrida; cualquier otra falla es un
  * error de esa máquina.
  */
 function pedirPaginaDePey(env: Env, qrId: string, limiteMs: number) {
   return async (nextToken: string | null): Promise<unknown> => {
     const sinTiempo = () => {
       if (nextToken === null) throw new CorridaDetenida("se acabó el tiempo de la corrida");
-      return null;
+      return SIN_TIEMPO;
     };
     const resta = limiteMs - Date.now();
     if (resta <= 0) return sinTiempo();
@@ -219,7 +220,7 @@ export async function recuperarFaltantes(
   const resultado: ResultadoRecuperacion = { revisadas: 0, recuperados: 0, porAtender: 0, errores: 0, omitidas: 0, pendientes: 0, sinClave: 0 };
   if (!conciliacionDisponible(env)) return resultado;
 
-  // Cada minuto se empieza por otra máquina: si una corrida se corta, la siguiente revisa primero a las que faltaron.
+  // Cada corrida empieza por otra máquina: si una se corta, la siguiente revisa primero a las que faltaron.
   const maquinas = rotarPorMinuto(await maquinasConQr(env.DB), ahora, REVISION_AUTOMATICA_MIN);
   const limiteMs = Date.now() + limites.presupuestoMs;
   for (const [i, m] of maquinas.entries()) {
