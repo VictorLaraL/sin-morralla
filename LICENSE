@@ -1,71 +1,38 @@
-Sin Morralla — Licencia propietaria. Todos los derechos reservados.
+Sin Morralla — Licencia de uso restringido
 
-Copyright (c) 2026 VictorLaraL, autor de Sin Morralla. Todos los derechos reservados.
+Copyright (c) 2026 Victor Lara (https://github.com/VictorLaraL). Todos los derechos reservados.
 
-Este repositorio NO es software libre ni de código abierto. Que el repositorio sea público no concede ninguna licencia.
+Este repositorio es público solo para que el proyecto se pueda evaluar en el Hackatón México 2026. Que el código esté a
+la vista no lo convierte en software libre ni de código abierto.
 
-1. Qué cubre. El código fuente del servidor, de la página web, del portal y del firmware; la documentación; los
-   diseños, diagramas, imágenes y textos; el nombre "Sin Morralla", sus logotipos y su identidad visual (en conjunto,
-   "la Obra").
+1. Titularidad. El código fuente (servidor, página web, portal y firmware), la documentación, los diseños, la identidad
+   visual, el nombre y el logotipo de Sin Morralla (en conjunto, "el Proyecto") son propiedad de su autor.
 
-2. Qué no está permitido. Sin autorización previa y por escrito del autor, nadie puede usar, copiar, reproducir,
-   modificar, adaptar, traducir, compilar, ejecutar, desplegar, distribuir, publicar, sublicenciar, vender ni explotar
-   de ninguna otra forma la Obra o cualquier parte de ella, ni crear obras derivadas a partir de ella, con o sin fines
-   de lucro. Esto incluye usar la Obra para construir, entrenar o mejorar productos o servicios, propios o de terceros.
+2. Permiso limitado. Se permite, sin costo, consultar, clonar y ejecutar el Proyecto en un equipo propio con el único
+   fin de evaluarlo o revisarlo dentro del Hackatón México 2026. El permiso es para los organizadores del hackatón, su
+   jurado y las personas que revisen el proyecto como parte del hackatón, y dura hasta la publicación de los resultados.
 
-3. Marca. El nombre "Sin Morralla" y sus logotipos identifican al proyecto y a su autor. No se otorga ningún derecho
-   para usarlos.
+3. Lo que no se permite. Fuera del permiso anterior, nadie puede, sin autorización previa y por escrito del autor:
+   a) usar el Proyecto, o cualquier parte de él, en otro producto o servicio, con o sin fines de lucro;
+   b) copiarlo, modificarlo, adaptarlo o crear obras derivadas;
+   c) distribuirlo, publicarlo, sublicenciarlo, venderlo, rentarlo u ofrecerlo como servicio;
+   d) usar el nombre o el logotipo de Sin Morralla.
 
-4. Lo único permitido.
-   a) Consultar el repositorio y la demostración pública para evaluar el proyecto dentro de la Hackatón México 2026,
-      con el alcance y durante el plazo que fijan las bases de esa competencia.
-   b) Ver el repositorio y hacer una bifurcación (fork) dentro de GitHub, únicamente en lo que exigen los Términos de
-      Servicio de GitHub. Ese permiso no autoriza ningún otro uso de la Obra.
+4. GitHub. Los términos de servicio de GitHub permiten ver este repositorio y hacer un fork dentro de GitHub. Eso no
+   concede ningún otro derecho sobre el Proyecto: un fork queda sujeto a esta misma licencia.
 
-5. Componentes de terceros. Los componentes de terceros conservan sus propias licencias y no forman parte de la Obra
-   para efectos de esta licencia; por ejemplo, qrcode-generator 1.4.4 (licencia MIT, en web/vendor) y las dependencias
-   de desarrollo listadas en package.json.
+5. Bases del hackatón. Esta licencia no limita los derechos que las bases del Hackatón México 2026 otorgan a sus
+   organizadores sobre los materiales de la postulación.
 
-6. Sin garantía. La Obra se ofrece "tal cual", sin garantía de ningún tipo. El autor no responde por daños derivados de
-   su consulta o de cualquier uso no autorizado.
+6. Componentes de terceros. Cada componente de terceros conserva su propia licencia, que es la que aplica a ese
+   componente: qrcode-generator 1.4.4 de Kazuhiko Arase (licencia MIT), en web/vendor/qrcode-1.4.4.js; las
+   dependencias de npm declaradas en package.json; y las bibliotecas del núcleo de Arduino para ESP32 que usa el
+   firmware.
 
-Para solicitar una autorización de uso, abre un issue en el repositorio o contacta al autor en
-https://github.com/VictorLaraL.
+7. Sin garantía. El Proyecto se entrega "tal cual", sin garantía de ningún tipo. El autor no responde por daños que
+   resulten de su uso.
 
----
+8. Otros usos. Para pedir autorización de cualquier otro uso, contacta al autor por GitHub:
+   https://github.com/VictorLaraL.
 
-English translation (the Spanish text prevails)
-
-Sin Morralla — Proprietary license. All rights reserved.
-
-Copyright (c) 2026 VictorLaraL, author of Sin Morralla. All rights reserved.
-
-This repository is NOT free or open-source software. The repository being public does not grant any license.
-
-1. Scope. The source code of the server, the website, the owner portal and the firmware; the documentation; the
-   designs, diagrams, images and texts; the name "Sin Morralla", its logos and its visual identity (together, the
-   "Work").
-
-2. Not permitted. Without the author's prior written permission, no one may use, copy, reproduce, modify, adapt,
-   translate, compile, run, deploy, distribute, publish, sublicense, sell or otherwise exploit the Work or any part
-   of it, or create derivative works from it, whether for profit or not. This includes using the Work to build, train
-   or improve products or services, one's own or anyone else's.
-
-3. Trademarks. The name "Sin Morralla" and its logos identify the project and its author. No right to use them is
-   granted.
-
-4. The only things permitted.
-   a) Reviewing the repository and the public demo to evaluate the project within Hackatón México 2026, to the extent
-      and for the period set by that competition's rules.
-   b) Viewing the repository and forking it within GitHub, solely as required by GitHub's Terms of Service. That
-      permission does not authorize any other use of the Work.
-
-5. Third-party components. Third-party components keep their own licenses and are not part of the Work for the
-   purposes of this license; for example, qrcode-generator 1.4.4 (MIT license, in web/vendor) and the development
-   dependencies listed in package.json.
-
-6. No warranty. The Work is provided "as is", without warranty of any kind. The author is not liable for any damage
-   arising from viewing it or from any unauthorized use.
-
-To request permission to use the Work, open an issue in the repository or contact the author at
-https://github.com/VictorLaraL.
+CoDi® es una marca registrada de Banco de México. Sin Morralla no está afiliado a Banco de México.

@@ -325,9 +325,9 @@ Para cumplir con la declaración de código previo de las bases:
 
 ## Licencia
 
-**Software propietario. Todos los derechos reservados.** Este repositorio no es de código abierto: es público solo para
-que el jurado de la Hackatón México 2026 pueda evaluarlo. Nadie puede usar, copiar, modificar, desplegar ni distribuir
-el código, la documentación, los diseños, el nombre ni el logo de Sin Morralla sin autorización escrita de su autor.
-Los términos completos están en [LICENSE](LICENSE). Los componentes de terceros conservan sus propias licencias.
+Licencia de uso restringido, todos los derechos reservados: ver [LICENSE](LICENSE). El repositorio es público solo
+para la evaluación del Hackatón México 2026: se puede clonar y ejecutar para evaluarlo. Nadie puede usar, copiar,
+modificar ni distribuir el código, los diseños ni la marca Sin Morralla sin autorización escrita del autor. Los
+componentes de terceros conservan su licencia (qrcode-generator, MIT, y las bibliotecas de Arduino para ESP32).
 
 CoDi® es una marca registrada de Banco de México. Sin Morralla no está afiliado a Banco de México.
